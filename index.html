@@ -8,6 +8,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Nunito:wght@600;700;800;900&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="./styles.css" />
+  <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
   <script type="importmap">
     {
       "imports": {
@@ -31,6 +32,10 @@
       <div id="player-strip" class="player-strip" aria-label="Daftar Pemain"></div>
 
       <div class="hud-actions">
+        <button id="hud-room-badge" class="room-hud-pill hidden" type="button" title="Klik untuk salin link undangan room">
+          <span class="room-live-dot"></span>
+          <span id="hud-room-code">K7M2</span>
+        </button>
         <button id="btn-cam-follow" class="icon-btn active" title="Kamera Ikuti Bidak" aria-label="Kamera Ikuti Bidak">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"></path>
@@ -158,10 +163,21 @@
           <span>BOARD GAME 3D</span>
         </div>
         <h1 class="brand-title">Ular Tangga <span>3D</span></h1>
-        <p class="brand-sub">Main bareng teman atau lawan Bot di papan 3D interaktif</p>
+        <p class="brand-sub">Main bareng teman lokal, lawan Bot, atau mabar Online</p>
       </div>
 
-      <div class="setup-section">
+      <!-- Mode Tabs: Lokal / Bot vs Mabar Online -->
+      <div class="mode-tabs" id="lobby-mode-tabs" role="tablist">
+        <button type="button" class="mode-tab active" data-mode="local" role="tab" aria-selected="true">
+          <span>🏠</span> Lokal / Bot
+        </button>
+        <button type="button" class="mode-tab" data-mode="online" role="tab" aria-selected="false">
+          <span>🌐</span> Mabar Online
+        </button>
+      </div>
+
+      <!-- TAB 1: LOCAL / BOT SETUP -->
+      <div id="local-setup-panel" class="setup-section">
         <div class="section-row">
           <label class="section-label">Jumlah Pemain</label>
           <div class="segmented" id="player-count-group" role="radiogroup" aria-label="Jumlah Pemain">
@@ -172,6 +188,64 @@
         </div>
 
         <div id="player-setup-list" class="player-setup-list"></div>
+      </div>
+
+      <!-- TAB 2: ONLINE ROOM SETUP (Gartic Style) -->
+      <div id="online-setup-panel" class="setup-section hidden">
+        <!-- Profile Editor (always editable before match starts) -->
+        <div class="player-row online-profile-row">
+          <button type="button" id="online-avatar-btn" class="avatar-picker-btn" title="Klik untuk ganti karakter & warna">🦊</button>
+          <input type="text" id="online-name-input" class="player-name-input" maxlength="14" value="Pemain 1" placeholder="Nama kamu..." />
+          <span id="online-role-pill" class="online-me-tag">KAMU</span>
+        </div>
+        <div id="online-passive-note" class="passive-pill-note">✨ Pasif <strong>Cerdik</strong>: 2x peluang skill langka di kotak ?</div>
+
+        <!-- Step A: Create or Join Room -->
+        <div id="online-entry-box" class="online-entry-box">
+          <button type="button" id="btn-create-room" class="btn-primary btn-create-room">
+            <span>✨ BUAT ROOM BARU</span>
+          </button>
+
+          <div class="or-divider"><span>atau gabung pakai kode</span></div>
+
+          <div class="join-row">
+            <input type="text" id="join-code-input" class="join-code-input" maxlength="6" placeholder="KODE" autocomplete="off" spellcheck="false" />
+            <button type="button" id="btn-join-room" class="btn-primary btn-join-room">GABUNG</button>
+          </div>
+          <p id="online-error" class="online-error hidden" role="alert"></p>
+        </div>
+
+        <!-- Step B: Connected Waiting Room -->
+        <div id="online-room-box" class="online-room-box hidden">
+          <div class="room-code-banner">
+            <div class="room-code-left">
+              <span class="room-code-label"><span class="room-live-dot"></span> KODE ROOM</span>
+              <strong id="room-code-display" class="room-code-value">----</strong>
+            </div>
+            <div class="room-code-actions">
+              <button type="button" id="btn-copy-link" class="btn-mini-copy">📋 Salin Link</button>
+              <button type="button" id="btn-leave-room" class="btn-mini-leave" title="Keluar Room">Keluar</button>
+            </div>
+          </div>
+
+          <div class="online-roster-head">
+            <span class="section-label" id="online-roster-count">Pemain di Room (1/4)</span>
+            <button type="button" id="btn-add-bot" class="btn-add-bot hidden">+ Tambah Bot</button>
+          </div>
+          <div id="online-roster-list" class="player-setup-list"></div>
+          <p id="online-guest-wait" class="online-wait-note hidden">⏳ Menunggu Host memulai permainan...</p>
+        </div>
+      </div>
+
+      <!-- Shared Arena Theme & Rules (Host-controlled when in Online Room) -->
+      <div id="shared-match-options" class="setup-section shared-options">
+        <div class="section-row">
+          <label class="section-label">Ukuran Papan</label>
+          <div class="segmented" id="board-mode-group" role="radiogroup" aria-label="Ukuran Papan">
+            <button type="button" class="seg-btn active" data-board="classic">🎲 Klasik (100)</button>
+            <button type="button" class="seg-btn" data-board="quick">⚡ Kilat (49)</button>
+          </div>
+        </div>
 
         <div class="theme-section">
           <label class="section-label">Tema Arena 3D</label>
@@ -202,14 +276,14 @@
           <label class="toggle-pill">
             <input type="checkbox" id="opt-exact-finish" checked />
             <span class="toggle-track"></span>
-            <span class="toggle-text">Pas angka 100</span>
+            <span class="toggle-text" id="exact-finish-label">Pas angka 100</span>
           </label>
         </div>
       </div>
 
-      <div class="lobby-footer">
+      <div class="lobby-footer" id="lobby-footer">
         <button id="btn-start-game" class="btn-primary btn-start">
-          <span>MULAI PERMAINAN</span>
+          <span id="btn-start-label">MULAI PERMAINAN</span>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round">
             <polygon points="5 3 19 12 5 21 5 3"></polygon>
           </svg>
@@ -250,8 +324,8 @@
         <li>
           <span class="help-emoji">✨</span>
           <div>
-            <strong>Skill & Petak Misteri (?)</strong>
-            <p>Injak kotak <strong>?</strong> untuk dapat kartu skill: <em>Perisai Ular</em>, <em>Dadu Ganda (2x)</em>, <em>Beku Lawan</em>, atau <em>Tukar Posisi</em>. Aktifkan sebelum kocok dadu!</p>
+            <strong>Pasif Karakter & 6 Kartu Skill</strong>
+            <p>Tiap karakter 3D punya <strong>pasif unik</strong>! Injak kotak <strong>?</strong> untuk dapat skill: <em>Perisai</em>, <em>2x Dadu</em>, <em>Beku</em>, <em>Tukar</em>, <em>Angin Topan (-3)</em>, atau <em>Dadu Emas (pilih 1–6)</em>.</p>
           </div>
         </li>
         <li>

@@ -831,4 +831,80 @@ export class PawnManager {
     pawnA.isAnimating = false;
     pawnB.isAnimating = false;
   }
+
+  /**
+   * SKILL 3D ANIMATION: Swirling Tornado Gust pushes target pawn backward 3 tiles!
+   */
+  async animateGustPush(targetIndex, backSequence) {
+    const pawn = this.pawns[targetIndex];
+    if (!pawn || backSequence.length === 0) return;
+
+    pawn.isAnimating = true;
+    const prevTile = pawn.tile;
+    pawn.tile = -999;
+    this.arrangeTileSmooth(prevTile, pawn);
+
+    sound.playGust();
+    this.board.spawnPortalRing(pawn.root.position, 0x14b8a6, 0.95);
+    this.board.spawnBurst(pawn.root.position, 0x5eead4, 20);
+
+    for (let i = 0; i < backSequence.length; i++) {
+      const nextTile = backSequence[i];
+      const isLast = i === backSequence.length - 1;
+      let targetPos;
+      if (isLast) {
+        const existing = this.pawns.filter((p) => p.tile === nextTile && p !== pawn);
+        targetPos = this._getTargetPosForPawn(pawn, nextTile, existing.length + 1, existing.length);
+      } else {
+        const c = tileToWorld(nextTile);
+        targetPos = new THREE.Vector3(c.x, c.y, c.z);
+      }
+
+      const startPos = pawn.root.position.clone();
+      const startYaw = pawn.root.rotation.y;
+
+      await animateDuration(290, (t) => {
+        const ease = 1 - Math.pow(1 - t, 2);
+        pawn.root.position.lerpVectors(startPos, targetPos, ease);
+        pawn.bodyPivot.position.y = Math.sin(t * Math.PI) * 0.95;
+        pawn.root.rotation.y = startYaw + t * Math.PI * 2.5;
+        pawn.bodyPivot.rotation.z = Math.sin(t * Math.PI) * 0.38;
+        this.board.setFollowTarget(pawn.root.position);
+      });
+
+      pawn.bodyPivot.position.y = 0;
+      pawn.bodyPivot.rotation.z = 0;
+      this.board.pulseTile(nextTile, 0x14b8a6);
+      this.board.spawnBurst(targetPos, 0x99f6e4, 8);
+      sound.playBounceBack();
+    }
+
+    pawn.tile = backSequence[backSequence.length - 1];
+    await this.arrangeTileSmooth(pawn.tile);
+    pawn.isAnimating = false;
+  }
+
+  /**
+   * SKILL 3D ANIMATION: Golden Dice royal starburst power-up!
+   */
+  async animateGoldenActivate(pawnIndex) {
+    const pawn = this.pawns[pawnIndex];
+    if (!pawn) return;
+    pawn.isAnimating = true;
+    pawn.setTurbo(true);
+    sound.playGoldenDice();
+    this.board.spawnPortalRing(pawn.root.position, 0xeab308, 1.0);
+    this.board.spawnBurst(pawn.root.position, 0xfde047, 26);
+
+    const startYaw = pawn.root.rotation.y;
+    await animateDuration(520, (t) => {
+      pawn.bodyPivot.position.y = Math.sin(t * Math.PI) * 0.72;
+      pawn.root.rotation.y = startYaw + t * Math.PI * 2;
+      const s = Math.sin(t * Math.PI);
+      pawn.bodyPivot.scale.set(1 - 0.1 * s, 1 + 0.18 * s, 1 - 0.1 * s);
+    });
+    pawn.bodyPivot.position.y = 0;
+    pawn.bodyPivot.scale.set(1, 1, 1);
+    pawn.isAnimating = false;
+  }
 }

@@ -173,6 +173,25 @@ class SoundEngine {
       this._tone(760, 0.08, { type: 'triangle', volume: 0.07, delay: 0.06, freqEnd: 980 });
     }
   }
+
+  playGust() {
+    // Swirling tornado wind whoosh sweeps
+    this._tone(220, 0.34, { type: 'sine', volume: 0.11, freqEnd: 640 });
+    this._tone(640, 0.38, { type: 'triangle', volume: 0.09, delay: 0.18, freqEnd: 190 });
+    this._tone(420, 0.25, { type: 'sine', volume: 0.07, delay: 0.35, freqEnd: 760 });
+  }
+
+  playGoldenDice() {
+    // Sparkling royal golden chime
+    [659.25, 880, 1174.66, 1567.98].forEach((f, i) => {
+      this._tone(f, 0.18, { type: 'triangle', volume: 0.1, delay: i * 0.065 });
+    });
+  }
+
+  playPassiveTrigger() {
+    this._tone(698.46, 0.11, { type: 'sine', volume: 0.09, freqEnd: 987.77 });
+    this._tone(1046.5, 0.14, { type: 'triangle', volume: 0.085, delay: 0.07 });
+  }
 }
 
 export const sound = new SoundEngine();

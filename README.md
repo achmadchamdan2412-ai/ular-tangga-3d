@@ -3,13 +3,19 @@
 Game papan **Ular Tangga 3D** berbasis browser yang ringan untuk **PC & Mobile**, dibangun dengan **Three.js** dan antarmuka modern bergaya Gartic.
 
 ## ✨ Fitur Utama
-- **10 Karakter 3D & Animasi Idle Unik:** 🦊 Rubah, 🐼 Panda, 🐸 Katak, 🦁 Singa, 🐱 Kucing, 🐶 Anjing, 🐰 Kelinci, 🦉 Burung Hantu, 🐙 Gurita, dan 🦄 Unicorn.
+- **10 Karakter 3D, Animasi Idle & Pasif Unik:** 🦊 Rubah (*Cerdik*), 🐼 Panda (*Anti-Sial*), 🐸 Katak (*Lompat Ekstra*), 🦁 Singa (*Semangat Raja*), 🐱 Kucing (*Jatuh Manis*), 🐶 Anjing (*Salip Cepat*), 🐰 Kelinci (*Kaki Cepat*), 🦉 Burung Hantu (*Kolektor*), 🐙 Gurita (*Tangan Banyak*), dan 🦄 Unicorn (*Berkah Magis*).
 - **Animasi 3D Lengkap:** Bidak melompat berjalan, memanjat tangga 3D, meluncur mengikuti lekukan ular 3D, dan dadu 3D interaktif.
-- **Sistem Skill & Cutscene Hybrid:** 8 kotak misteri `?` 3D dan 4 kartu skill (`🛡️ Perisai Ular`, `⚡ Dadu Ganda 2x`, `❄️ Beku Lawan`, `🔄 Tukar Posisi`) lengkap dengan cutscene zoom kamera 3D + banner diagonal.
+- **Sistem 6 Skill & Cutscene Hybrid:** 8 kotak misteri `?` 3D dan 6 kartu skill (`🛡️ Perisai Ular`, `⚡ Dadu Ganda 2x`, `❄️ Beku Lawan`, `🔄 Tukar Posisi`, `🌪️ Angin Topan -3`, dan `🎯 Dadu Emas 1–6`) lengkap dengan cutscene zoom kamera 3D + banner diagonal.
 - **4 Tema Arena 3D:** ☀️ Cerah, 🌙 Malam (pohon pinus & kunang-kunang), 🏝️ Pantai (laut & pohon kelapa), dan ❄️ Salju (hujan salju 3D).
-- **Mode Peta Acak:** Generator posisi ular, tangga, dan kotak `?` acak yang seimbang tiap ronde.
+- **Mode Klasik (10×10) & Mode Kilat (7×7):** Pilih papan 100 petak atau papan cepat 49 petak untuk ronde singkat 2–3 menit.
+- **Mode Peta Acak:** Generator posisi ular, tangga, dan kotak `?` acak yang seimbang tiap ronde (mendukung Klasik & Kilat).
 - **Emote Reaksi 3D & Statistik Podium:** Gelembung komik emote 3D di atas karakter + penghargaan lucu di layar kemenangan.
-- **Multi-Pemain Lokal & Bot AI:** 2–4 pemain, bisa main bareng teman atau lawan Bot AI yang pintar memakai skill.
+- **Multi-Pemain Online (Kode Room WebRTC):** Buat room 4 huruf, salin link undangan (`?room=XXXX`), dan main real-time bareng teman dari HP/PC tanpa backend server!
+- **Multi-Pemain Lokal & Bot AI:** 2–4 pemain lokal atau tambah Bot AI pintar di mode lokal maupun room online.
+
+## 🌐 Main Online
+Langsung main di browser PC/HP lewat GitHub Pages:
+https://achmadchamdan2412-ai.github.io/ular-tangga-3d/
 
 ## 🚀 Cara Menjalankan
 Tidak perlu proses build — cukup jalankan lewat web server lokal (Laragon, Live Server, PHP, atau Python):

@@ -1,19 +1,19 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import {
-  BOARD_SIZE,
-  TILE_SIZE,
-  TILE_STEP,
   BOARD_TOP_Y,
   LADDERS,
   SNAKES,
   MYSTERY_TILES,
   THEMES,
+  setActiveBoardMode,
+  getBoardMetrics,
   tileToWorld,
   tileToRowCol,
 } from './config.js';
 
 function createTileTexture(num, { isLadderStart, isSnakeHead, isMystery }, theme = THEMES.sunny) {
+  const { maxTile } = getBoardMetrics();
   const size = 128;
   const canvas = document.createElement('canvas');
   canvas.width = size;
@@ -31,7 +31,7 @@ function createTileTexture(num, { isLadderStart, isSnakeHead, isMystery }, theme
     bg = theme.startBg;
     border = theme.startBorder;
     textColor = theme.startText;
-  } else if (num === 100) {
+  } else if (num === maxTile) {
     bg = theme.finishBg;
     border = theme.finishBorder;
     textColor = theme.finishText;
@@ -62,7 +62,7 @@ function createTileTexture(num, { isLadderStart, isSnakeHead, isMystery }, theme
 
   // Tile number
   ctx.fillStyle = textColor;
-  ctx.font = num === 100 ? '900 40px Nunito, sans-serif' : '800 38px Nunito, sans-serif';
+  ctx.font = num === maxTile ? '900 40px Nunito, sans-serif' : '800 38px Nunito, sans-serif';
   ctx.textAlign = 'left';
   ctx.textBaseline = 'top';
   ctx.fillText(String(num), 16, 14);
@@ -74,7 +74,7 @@ function createTileTexture(num, { isLadderStart, isSnakeHead, isMystery }, theme
     ctx.fillStyle = theme.startText;
     ctx.font = '900 18px Nunito, sans-serif';
     ctx.fillText('START', size - 14, size - 14);
-  } else if (num === 100) {
+  } else if (num === maxTile) {
     ctx.font = '32px sans-serif';
     ctx.fillText('👑', size - 12, size - 10);
   } else if (isLadderStart) {
@@ -311,6 +311,7 @@ export class Board3D {
 
     this.themeId = 'sunny';
     this.theme = THEMES.sunny;
+    this.boardMode = 'classic';
     this.activeLadders = LADDERS;
     this.activeSnakes = SNAKES;
     this.activeMysteryTiles = MYSTERY_TILES;
@@ -318,6 +319,7 @@ export class Board3D {
     this._clouds = [];
     this._fireflies = [];
     this._snowflakes = [];
+    this._boardGroup = new THREE.Group();
     this._decorGroup = new THREE.Group();
     this._laddersGroup = new THREE.Group();
     this._snakesGroup = new THREE.Group();
@@ -337,8 +339,8 @@ export class Board3D {
     this._initScene();
     this._initLights();
     this._buildEnvironment();
+    this.scene.add(this._boardGroup, this._decorGroup, this._laddersGroup, this._snakesGroup, this._mysteryGroup);
     this._buildBoard();
-    this.scene.add(this._decorGroup, this._laddersGroup, this._snakesGroup, this._mysteryGroup);
     this._buildThemeDecor(this.themeId);
     this._buildLadders();
     this._buildSnakes();
@@ -683,16 +685,45 @@ export class Board3D {
   }
 
   /**
-   * Rebuild snakes, ladders, mystery boxes, and tile markers for Classic or Random maps.
+   * Switch board size (classic 10x10 vs quick 7x7) and rebuild snakes, ladders, mystery boxes, & dice tray.
    */
-  setBoardLayout({ ladders, snakes, mysteryTiles }) {
+  setBoardLayout({ ladders, snakes, mysteryTiles }, modeId = this.boardMode) {
+    const modeChanged = modeId !== this.boardMode;
+    this.boardMode = modeId;
+    setActiveBoardMode(modeId);
+
     this.activeLadders = ladders;
     this.activeSnakes = snakes;
     this.activeMysteryTiles = mysteryTiles;
-    this._refreshTileTextures();
+
+    if (modeChanged || this.tiles.size !== getBoardMetrics().maxTile) {
+      this._buildBoard();
+      this._repositionDiceTray();
+    } else {
+      this._refreshTileTextures();
+    }
+
     this._buildLadders();
     this._buildSnakes();
     this._buildMysteryBoxes();
+  }
+
+  _repositionDiceTray() {
+    if (!this.diceMesh) return;
+    const { size, tileStep } = getBoardMetrics();
+    const boardSpan = size * tileStep + 0.95;
+    const trayX = boardSpan / 2 + 1.5;
+    const trayZ = size === 7 ? 1.8 : 2.2;
+    this.diceHomePos.set(trayX, BOARD_TOP_Y + 0.58, trayZ);
+    this.dice2HomePos.set(trayX, BOARD_TOP_Y + 0.58, trayZ + 1.45);
+    this.diceMesh.position.copy(this.diceHomePos);
+    this.diceMesh2.position.copy(this.dice2HomePos);
+    if (this._diceCoaster) {
+      this._diceCoaster.position.set(trayX, BOARD_TOP_Y - 0.14, trayZ);
+    }
+    if (this._diceCoasterRing) {
+      this._diceCoasterRing.position.set(trayX, BOARD_TOP_Y - 0.01, trayZ);
+    }
   }
 
   _refreshTileTextures() {
@@ -717,7 +748,17 @@ export class Board3D {
   }
 
   _buildBoard() {
-    const boardSpan = BOARD_SIZE * TILE_STEP + 0.95;
+    // Cleanly clear previous board geometry & textures when switching 10x10 <-> 7x7
+    this.tiles.forEach((entry) => {
+      if (entry.topMat?.map) entry.topMat.map.dispose();
+      if (entry.topMat) entry.topMat.dispose();
+    });
+    this.tiles.clear();
+    this.tileAnimations = [];
+    this._clearGroup(this._boardGroup);
+
+    const { size, maxTile, tileSize, tileStep } = getBoardMetrics();
+    const boardSpan = size * tileStep + 0.95;
 
     // Lower wooden pedestal base
     const baseGeom = new THREE.BoxGeometry(boardSpan + 0.45, 0.72, boardSpan + 0.45);
@@ -730,7 +771,7 @@ export class Board3D {
     base.position.y = -0.54;
     base.castShadow = true;
     base.receiveShadow = true;
-    this.scene.add(base);
+    this._boardGroup.add(base);
 
     // Clean upper frame
     const frameGeom = new THREE.BoxGeometry(boardSpan, 0.34, boardSpan);
@@ -743,11 +784,11 @@ export class Board3D {
     frame.position.y = -0.05;
     frame.castShadow = true;
     frame.receiveShadow = true;
-    this.scene.add(frame);
+    this._boardGroup.add(frame);
 
     // Dedicated Start Pad beside tile 1 (staging area before first roll)
     const startPos = tileToWorld(0);
-    const padGeom = new THREE.BoxGeometry(TILE_SIZE * 1.05, 0.24, TILE_SIZE * 1.25);
+    const padGeom = new THREE.BoxGeometry(tileSize * 1.02, 0.24, tileSize * 1.18);
     const padSideMat = new THREE.MeshStandardMaterial({ color: 0xbfdbfe, roughness: 0.5 });
     const padTopMat = new THREE.MeshStandardMaterial({
       map: createStartPadTexture(),
@@ -759,10 +800,10 @@ export class Board3D {
     pad.position.set(startPos.x, BOARD_TOP_Y - 0.14, startPos.z);
     pad.receiveShadow = true;
     pad.castShadow = true;
-    this.scene.add(pad);
+    this._boardGroup.add(pad);
 
-    // 100 individual beveled-look tiles
-    const tileGeom = new THREE.BoxGeometry(TILE_SIZE, 0.22, TILE_SIZE);
+    // Individual beveled-look tiles (1..maxTile)
+    const tileGeom = new THREE.BoxGeometry(tileSize, 0.22, tileSize);
     this._tileSideMat = new THREE.MeshStandardMaterial({
       color: this.theme.tileSideHex,
       roughness: 0.6,
@@ -772,7 +813,7 @@ export class Board3D {
     const snakeHeads = new Set(this.activeSnakes.map((s) => s.from));
     const mysterySet = new Set(this.activeMysteryTiles);
 
-    for (let num = 1; num <= 100; num++) {
+    for (let num = 1; num <= maxTile; num++) {
       const pos = tileToWorld(num);
       const topMat = new THREE.MeshStandardMaterial({
         map: createTileTexture(
@@ -796,7 +837,7 @@ export class Board3D {
       const baseY = BOARD_TOP_Y - 0.11;
       mesh.position.set(pos.x, baseY, pos.z);
       mesh.receiveShadow = true;
-      this.scene.add(mesh);
+      this._boardGroup.add(mesh);
       this.tiles.set(num, { mesh, topMat, baseY });
     }
   }
@@ -1184,6 +1225,7 @@ export class Board3D {
     coaster.position.set(this.diceHomePos.x, BOARD_TOP_Y - 0.14, this.diceHomePos.z);
     coaster.receiveShadow = true;
     coaster.castShadow = true;
+    this._diceCoaster = coaster;
     this.scene.add(coaster);
 
     this._coasterRingMat = new THREE.MeshStandardMaterial({ color: this.theme.coasterRingHex, roughness: 0.4 });
@@ -1193,6 +1235,7 @@ export class Board3D {
     );
     coasterRing.rotation.x = Math.PI / 2;
     coasterRing.position.set(this.diceHomePos.x, BOARD_TOP_Y - 0.01, this.diceHomePos.z);
+    this._diceCoasterRing = coasterRing;
     this.scene.add(coasterRing);
 
     this._diceTargetQuat = this._getDiceQuaternionForValue(6, 0.3);

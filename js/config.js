@@ -1,8 +1,34 @@
-export const BOARD_SIZE = 10;
-export const TILE_SIZE = 1.4;
-export const TILE_GAP = 0.08;
-export const TILE_STEP = TILE_SIZE + TILE_GAP;
+export const BOARD_MODES = {
+  classic: { id: 'classic', name: 'Klasik', size: 10, maxTile: 100, tileSize: 1.4, tileGap: 0.08 },
+  quick: { id: 'quick', name: 'Kilat', size: 7, maxTile: 49, tileSize: 1.66, tileGap: 0.09 },
+};
+
+export let BOARD_SIZE = 10;
+export let MAX_TILE = 100;
+export let TILE_SIZE = 1.4;
+export let TILE_GAP = 0.08;
+export let TILE_STEP = TILE_SIZE + TILE_GAP;
 export const BOARD_TOP_Y = 0.22;
+
+export function setActiveBoardMode(modeId = 'classic') {
+  const mode = BOARD_MODES[modeId] || BOARD_MODES.classic;
+  BOARD_SIZE = mode.size;
+  MAX_TILE = mode.maxTile;
+  TILE_SIZE = mode.tileSize;
+  TILE_GAP = mode.tileGap;
+  TILE_STEP = TILE_SIZE + TILE_GAP;
+  return mode;
+}
+
+export function getBoardMetrics() {
+  return {
+    size: BOARD_SIZE,
+    maxTile: MAX_TILE,
+    tileSize: TILE_SIZE,
+    tileGap: TILE_GAP,
+    tileStep: TILE_STEP,
+  };
+}
 
 export const LADDERS = [
   { from: 4, to: 25, color: '#d97706' },
@@ -30,6 +56,40 @@ export const SNAKE_MAP = new Map(SNAKES.map((s) => [s.from, s]));
 // Mystery '?' tiles that grant a skill card (guaranteed no overlap with snakes/ladders/1/100)
 export const MYSTERY_TILES = [9, 19, 29, 37, 48, 59, 71, 84];
 export const MYSTERY_SET = new Set(MYSTERY_TILES);
+
+// Curated balanced 7x7 Quick Mode layout (1..49, all 25 tiles strictly unique)
+export const QUICK_LADDERS = [
+  { from: 3, to: 17, color: '#d97706' },
+  { from: 9, to: 24, color: '#c26b17' },
+  { from: 16, to: 31, color: '#d97706' },
+  { from: 27, to: 40, color: '#b45309' },
+  { from: 34, to: 46, color: '#d97706' },
+];
+
+export const QUICK_SNAKES = [
+  { from: 19, to: 5, bodyColor: '#10b981', stripeColor: '#a7f3d0', bellyColor: '#ecfdf5' },
+  { from: 29, to: 12, bodyColor: '#f97316', stripeColor: '#fed7aa', bellyColor: '#fff7ed' },
+  { from: 37, to: 22, bodyColor: '#8b5cf6', stripeColor: '#ddd6fe', bellyColor: '#f5f3ff' },
+  { from: 44, to: 26, bodyColor: '#06b6d4', stripeColor: '#a5f3fc', bellyColor: '#ecfeff' },
+  { from: 48, to: 32, bodyColor: '#ef4444', stripeColor: '#fecaca', bellyColor: '#fef2f2' },
+];
+
+export const QUICK_MYSTERY_TILES = [6, 14, 21, 33, 41];
+
+export function getDefaultLayoutForMode(modeId = 'classic') {
+  if (modeId === 'quick') {
+    return {
+      ladders: QUICK_LADDERS,
+      snakes: QUICK_SNAKES,
+      mysteryTiles: QUICK_MYSTERY_TILES,
+    };
+  }
+  return {
+    ladders: LADDERS,
+    snakes: SNAKES,
+    mysteryTiles: MYSTERY_TILES,
+  };
+}
 
 export const EMOTE_CHOICES = [
   { emoji: '😂', label: 'Ngakak' },
@@ -210,33 +270,39 @@ const SNAKE_PALETTES = [
 ];
 
 /**
- * Generate a balanced, non-overlapping random layout of 7 ladders, 7 snakes, and 8 mystery tiles.
+ * Generate a balanced, non-overlapping random layout for either Classic (10x10) or Quick (7x7) boards.
  */
-export function generateRandomBoardLayout() {
-  const used = new Set([1, 100]);
+export function generateRandomBoardLayout(modeId = 'classic') {
+  const mode = BOARD_MODES[modeId] || BOARD_MODES.classic;
+  const size = mode.size;
+  const maxTile = mode.maxTile;
+  const used = new Set([1, maxTile]);
   const randInt = (min, max) => Math.floor(Math.random() * (max - min + 1)) + min;
 
-  const ladders = [];
-  const ladderBands = [
-    [3, 12],
-    [13, 24],
-    [25, 36],
-    [37, 48],
-    [49, 59],
-    [60, 70],
-    [71, 80],
-  ];
+  const isQuick = size === 7;
+  const ladderBands = isQuick
+    ? [[2, 7], [8, 14], [15, 22], [23, 30], [31, 37]]
+    : [[3, 12], [13, 24], [25, 36], [37, 48], [49, 59], [60, 70], [71, 80]];
 
+  const snakeBands = isQuick
+    ? [[14, 20], [21, 27], [28, 34], [35, 41], [42, 48]]
+    : [[22, 32], [33, 44], [45, 56], [57, 68], [69, 79], [80, 90], [91, 98]];
+
+  const mysteryBands = isQuick
+    ? [[4, 10], [11, 18], [19, 27], [28, 36], [37, 45]]
+    : [[6, 15], [16, 26], [27, 37], [38, 48], [49, 59], [60, 70], [71, 82], [83, 93]];
+
+  const ladders = [];
   for (const [minFrom, maxFrom] of ladderBands) {
     let placed = false;
-    for (let tries = 0; tries < 40 && !placed; tries++) {
+    for (let tries = 0; tries < 45 && !placed; tries++) {
       const from = randInt(minFrom, maxFrom);
-      const jump = randInt(14, 28);
+      const jump = isQuick ? randInt(8, 16) : randInt(14, 28);
       const to = from + jump;
-      if (to >= 96 || used.has(from) || used.has(to)) continue;
-      const rcFrom = tileToRowCol(from);
-      const rcTo = tileToRowCol(to);
-      if (rcTo.row <= rcFrom.row || Math.abs(rcTo.col - rcFrom.col) > 4) continue;
+      if (to >= maxTile - 2 || used.has(from) || used.has(to)) continue;
+      const rcFrom = tileToRowCol(from, size);
+      const rcTo = tileToRowCol(to, size);
+      if (rcTo.row <= rcFrom.row || Math.abs(rcTo.col - rcFrom.col) > (isQuick ? 3 : 4)) continue;
       used.add(from);
       used.add(to);
       ladders.push({ from, to, color: '#d97706' });
@@ -245,26 +311,16 @@ export function generateRandomBoardLayout() {
   }
 
   const snakes = [];
-  const snakeBands = [
-    [22, 32],
-    [33, 44],
-    [45, 56],
-    [57, 68],
-    [69, 79],
-    [80, 90],
-    [91, 98],
-  ];
-
   snakeBands.forEach(([minHead, maxHead], idx) => {
     let placed = false;
-    for (let tries = 0; tries < 45 && !placed; tries++) {
+    for (let tries = 0; tries < 50 && !placed; tries++) {
       const from = randInt(minHead, maxHead);
-      const drop = randInt(15, 29);
+      const drop = isQuick ? randInt(9, 17) : randInt(15, 29);
       const to = from - drop;
       if (to <= 2 || used.has(from) || used.has(to)) continue;
-      const rcFrom = tileToRowCol(from);
-      const rcTo = tileToRowCol(to);
-      if (rcFrom.row <= rcTo.row || Math.abs(rcTo.col - rcFrom.col) > 4) continue;
+      const rcFrom = tileToRowCol(from, size);
+      const rcTo = tileToRowCol(to, size);
+      if (rcFrom.row <= rcTo.row || Math.abs(rcTo.col - rcFrom.col) > (isQuick ? 3 : 4)) continue;
       used.add(from);
       used.add(to);
       snakes.push({ from, to, ...SNAKE_PALETTES[idx % SNAKE_PALETTES.length] });
@@ -272,20 +328,9 @@ export function generateRandomBoardLayout() {
     }
   });
 
-  // 8 well-spaced mystery '?' tiles across the board
   const mysteryTiles = [];
-  const mysteryBands = [
-    [6, 15],
-    [16, 26],
-    [27, 37],
-    [38, 48],
-    [49, 59],
-    [60, 70],
-    [71, 82],
-    [83, 93],
-  ];
   for (const [lo, hi] of mysteryBands) {
-    for (let tries = 0; tries < 30; tries++) {
+    for (let tries = 0; tries < 35; tries++) {
       const t = randInt(lo, hi);
       if (!used.has(t)) {
         used.add(t);
@@ -348,18 +393,49 @@ export const SKILLS = {
     color: '#8b5cf6',
     colorDark: '#6d28d9',
     hex: 0x8b5cf6,
-    weight: 15,
+    weight: 14,
+    rare: true,
     needsTarget: true,
+  },
+  gust: {
+    id: 'gust',
+    name: 'Angin Topan',
+    shortName: 'Topan -3',
+    icon: '🌪️',
+    desc: 'Dorong 1 lawan mundur 3 petak!',
+    cutsceneTitle: 'ANGIN TOPAN!',
+    color: '#14b8a6',
+    colorDark: '#0f766e',
+    hex: 0x14b8a6,
+    weight: 22,
+    rare: false,
+    needsTarget: true,
+  },
+  golden: {
+    id: 'golden',
+    name: 'Dadu Emas',
+    shortName: 'Dadu Emas',
+    icon: '🎯',
+    desc: 'Pilih sendiri angka dadu 1–6!',
+    cutsceneTitle: 'DADU EMAS!',
+    color: '#eab308',
+    colorDark: '#b45309',
+    hex: 0xeab308,
+    weight: 14,
+    rare: true,
+    needsTarget: false,
+    needsNumber: true,
   },
 };
 
-export function rollRandomSkillId() {
+export function rollRandomSkillId(boostRare = false) {
   const list = Object.values(SKILLS);
-  const total = list.reduce((sum, s) => sum + s.weight, 0);
+  const weights = list.map((s) => (boostRare && s.rare ? s.weight * 2 : s.weight));
+  const total = weights.reduce((sum, w) => sum + w, 0);
   let r = Math.random() * total;
-  for (const s of list) {
-    r -= s.weight;
-    if (r <= 0) return s.id;
+  for (let i = 0; i < list.length; i++) {
+    r -= weights[i];
+    if (r <= 0) return list[i].id;
   }
   return list[0].id;
 }
@@ -373,6 +449,69 @@ export const PLAYER_PRESETS = [
 
 export const AVATAR_CHOICES = ['🦊', '🐼', '🐸', '🦁', '🐱', '🐶', '🐰', '🦉', '🐙', '🦄'];
 
+export const CHARACTER_PASSIVES = {
+  '🦊': {
+    id: 'fox',
+    title: 'Cerdik',
+    shortDesc: '2x peluang skill langka di kotak ?',
+    fullDesc: 'Peluang 2x lebih besar mendapat skill langka (Tukar / Dadu Emas) dari kotak ?.',
+  },
+  '🐼': {
+    id: 'panda',
+    title: 'Anti-Sial',
+    shortDesc: 'Dadu 1 otomatis jadi 2',
+    fullDesc: 'Saat melempar angka 1, langkah otomatis naik menjadi 2.',
+  },
+  '🐸': {
+    id: 'frog',
+    title: 'Lompat Ekstra',
+    shortDesc: '+1 petak usai naik tangga',
+    fullDesc: 'Setiap selesai memanjat tangga, langsung melompat +1 petak tambahan.',
+  },
+  '🦁': {
+    id: 'lion',
+    title: 'Semangat Raja',
+    shortDesc: 'Dadu 6 dapat +1 langkah',
+    fullDesc: 'Melempar dadu 6 memberi dorongan +1 langkah ekstra (saat petak < 90).',
+  },
+  '🐱': {
+    id: 'cat',
+    title: 'Jatuh Manis',
+    shortDesc: 'Pulih +2 petak usai kena ular',
+    fullDesc: 'Setelah meluncur turun ular, langsung melompat pulih +2 petak.',
+  },
+  '🐶': {
+    id: 'dog',
+    title: 'Salip Cepat',
+    shortDesc: '+1 petak saat satu kotak lawan',
+    fullDesc: 'Jika berhenti di petak yang sama dengan lawan, langsung melompat +1 petak.',
+  },
+  '🐰': {
+    id: 'rabbit',
+    title: 'Kaki Cepat',
+    shortDesc: '+1 langkah tiap lemparan ke-3',
+    fullDesc: 'Setiap 3 kali lempar dadu, otomatis mendapat +1 langkah bonus.',
+  },
+  '🦉': {
+    id: 'owl',
+    title: 'Kolektor',
+    shortDesc: 'Mulai dengan 2 kartu skill',
+    fullDesc: 'Memulai permainan langsung membawa 2 kartu skill acak.',
+  },
+  '🐙': {
+    id: 'octopus',
+    title: 'Tangan Banyak',
+    shortDesc: 'Bisa simpan maks 3 kartu skill',
+    fullDesc: 'Kapasitas kartu skill di tangan naik menjadi 3 kartu (normal 2).',
+  },
+  '🦄': {
+    id: 'unicorn',
+    title: 'Berkah Magis',
+    shortDesc: 'Mulai dengan Perisai Anti-Ular',
+    fullDesc: 'Memulai permainan langsung dilindungi Perisai Anti-Ular 3D.',
+  },
+};
+
 export const COLOR_CHOICES = [
   { css: '#ef4444', hex: 0xef4444 },
   { css: '#3b82f6', hex: 0x3b82f6 },
@@ -383,33 +522,32 @@ export const COLOR_CHOICES = [
 ];
 
 /**
- * Convert tile number (1..100) to (row, col) in 10x10 boustrophedon layout.
- * Tile 1 is bottom-left (row 0, col 0), Tile 100 is top-left (row 9, col 0).
+ * Convert tile number (1..maxTile) to (row, col) in NxN boustrophedon layout.
  */
-export function tileToRowCol(tile) {
-  const clamped = Math.max(1, Math.min(100, tile));
+export function tileToRowCol(tile, size = BOARD_SIZE) {
+  const max = size * size;
+  const clamped = Math.max(1, Math.min(max, tile));
   const idx = clamped - 1;
-  const row = Math.floor(idx / BOARD_SIZE);
-  const rem = idx % BOARD_SIZE;
-  const col = row % 2 === 0 ? rem : BOARD_SIZE - 1 - rem;
+  const row = Math.floor(idx / size);
+  const rem = idx % size;
+  const col = row % 2 === 0 ? rem : size - 1 - rem;
   return { row, col };
 }
 
 /**
- * Convert tile number (1..100) to world (x, y, z) center coordinate.
+ * Convert tile number (1..maxTile) to world (x, y, z) center coordinate.
  * Tile 0 represents staging spot right beside tile 1 (start pad).
  */
 export function tileToWorld(tile) {
   const half = ((BOARD_SIZE - 1) * TILE_STEP) / 2;
   if (tile <= 0) {
-    // Staging zone cleanly beside tile 1
     return {
       x: -half - TILE_STEP * 0.92,
       y: BOARD_TOP_Y,
       z: half + TILE_STEP * 0.15,
     };
   }
-  const { row, col } = tileToRowCol(tile);
+  const { row, col } = tileToRowCol(tile, BOARD_SIZE);
   const x = col * TILE_STEP - half;
   const z = half - row * TILE_STEP;
   return { x, y: BOARD_TOP_Y, z };
