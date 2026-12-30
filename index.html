@@ -82,6 +82,9 @@
       <span id="status-text">Siap bermain!</span>
     </div>
 
+    <!-- Active Global Chaos Event Pill -->
+    <div id="chaos-event-pill" class="chaos-event-pill hidden" aria-live="polite"></div>
+
     <!-- Bottom Action Dock -->
     <footer class="hud-bottom">
       <div id="gesture-hint" class="gesture-hint">Geser layar untuk putar papan • Cubit/Scroll untuk zoom</div>
@@ -292,6 +295,47 @@
     </div>
   </div>
 
+  <!-- Visual Character & Color Picker Modal (1-Click Grid, Gartic Style) -->
+  <div id="char-picker-overlay" class="modal-overlay char-picker-overlay hidden" role="dialog" aria-modal="true" aria-label="Pilih Karakter dan Warna">
+    <div class="gartic-card char-picker-card">
+      <div class="modal-head">
+        <div>
+          <h2 id="cp-heading">Pilih Karakter</h2>
+          <p class="cp-subhead">Klik 1× karakter & warna favoritmu</p>
+        </div>
+        <div class="cp-head-actions">
+          <button type="button" id="btn-cp-random" class="btn-cp-random" title="Acak karakter & warna">🎲 Acak</button>
+          <button type="button" id="btn-close-cp" class="close-btn" aria-label="Tutup">✕</button>
+        </div>
+      </div>
+
+      <!-- Selected Character Passive Preview -->
+      <div class="cp-preview-card">
+        <div id="cp-preview-avatar" class="cp-preview-avatar">🦊</div>
+        <div class="cp-preview-info">
+          <div class="cp-preview-title-row">
+            <strong id="cp-preview-name">Rubah</strong>
+            <span id="cp-preview-passive-tag" class="cp-passive-tag">✨ Cerdik</span>
+          </div>
+          <p id="cp-preview-desc" class="cp-preview-desc">Peluang 2x lebih besar mendapat skill langka.</p>
+        </div>
+      </div>
+
+      <!-- 10-Character Visual Grid -->
+      <div id="cp-char-grid" class="cp-char-grid" role="radiogroup" aria-label="Daftar Karakter"></div>
+
+      <!-- Independent Color Swatch Row -->
+      <div class="cp-color-section">
+        <span class="section-label">Warna Alas Bidak</span>
+        <div id="cp-color-row" class="cp-color-row" role="radiogroup" aria-label="Warna Bidak"></div>
+      </div>
+
+      <button type="button" id="btn-cp-confirm" class="btn-primary btn-start btn-cp-confirm">
+        <span>✓ PAKAI KARAKTER</span>
+      </button>
+    </div>
+  </div>
+
   <!-- Help / Rules Modal -->
   <div id="help-overlay" class="modal-overlay hidden">
     <div class="gartic-card small-card">
@@ -324,8 +368,8 @@
         <li>
           <span class="help-emoji">✨</span>
           <div>
-            <strong>Pasif Karakter & 6 Kartu Skill</strong>
-            <p>Tiap karakter 3D punya <strong>pasif unik</strong>! Injak kotak <strong>?</strong> untuk dapat skill: <em>Perisai</em>, <em>2x Dadu</em>, <em>Beku</em>, <em>Tukar</em>, <em>Angin Topan (-3)</em>, atau <em>Dadu Emas (pilih 1–6)</em>.</p>
+            <strong>Pasif Karakter, 7 Skill & Event Ronde</strong>
+            <p>Tiap karakter punya <strong>pasif unik</strong>! Kotak <strong>?</strong> memberi skill: <em>Perisai</em>, <em>2x Dadu</em>, <em>Beku</em>, <em>Tukar</em>, <em>Topan (-3)</em>, <em>Dadu Emas</em>, dan <em>Jebakan Pisang 🍌</em> (klik langsung petak 3D!). Setiap beberapa ronde juga muncul <strong>Event Acak Global</strong>!</p>
           </div>
         </li>
         <li>

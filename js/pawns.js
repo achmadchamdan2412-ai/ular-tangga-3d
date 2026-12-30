@@ -907,4 +907,52 @@ export class PawnManager {
     pawn.bodyPivot.scale.set(1, 1, 1);
     pawn.isAnimating = false;
   }
+
+  /**
+   * SKILL 3D ANIMATION: Comic Banana Peel Slip — flips backward 3 tiles!
+   */
+  async animateBananaSlip(pawnIndex, backSequence) {
+    const pawn = this.pawns[pawnIndex];
+    if (!pawn || backSequence.length === 0) return;
+
+    pawn.isAnimating = true;
+    const prevTile = pawn.tile;
+    pawn.tile = -999;
+    this.arrangeTileSmooth(prevTile, pawn);
+
+    sound.playBananaSlip();
+    this.board.spawnBurst(pawn.root.position, 0xfacc15, 22);
+
+    const startPos = pawn.root.position.clone();
+    const destTile = backSequence[backSequence.length - 1];
+    const existing = this.pawns.filter((p) => p.tile === destTile && p !== pawn);
+    const destPos = this._getTargetPosForPawn(pawn, destTile, existing.length + 1, existing.length);
+
+    // Big comic airborne slip-flip from trap tile straight back to destination tile
+    await animateDuration(680, (t) => {
+      const ease = 1 - Math.pow(1 - t, 2);
+      pawn.root.position.lerpVectors(startPos, destPos, ease);
+      pawn.bodyPivot.position.y = Math.sin(t * Math.PI) * 2.15;
+      // Head-over-heels cartoon backflip!
+      pawn.bodyPivot.rotation.x = -t * Math.PI * 2;
+      pawn.bodyPivot.rotation.z = Math.sin(t * Math.PI * 3) * 0.4;
+      if (t > 0.84) {
+        const s = Math.sin(((t - 0.84) / 0.16) * Math.PI);
+        pawn.bodyPivot.scale.set(1 + 0.25 * s, 1 - 0.25 * s, 1 + 0.25 * s);
+      } else {
+        pawn.bodyPivot.scale.set(1, 1, 1);
+      }
+      this.board.setFollowTarget(pawn.root.position);
+    });
+
+    pawn.bodyPivot.position.set(0, 0, 0);
+    pawn.bodyPivot.rotation.set(0, 0, 0);
+    pawn.bodyPivot.scale.set(1, 1, 1);
+    this.board.pulseTile(destTile, 0xeab308);
+    this.board.spawnBurst(destPos, 0xfacc15, 14);
+
+    pawn.tile = destTile;
+    await this.arrangeTileSmooth(destTile);
+    pawn.isAnimating = false;
+  }
 }

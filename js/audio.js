@@ -192,6 +192,27 @@ class SoundEngine {
     this._tone(698.46, 0.11, { type: 'sine', volume: 0.09, freqEnd: 987.77 });
     this._tone(1046.5, 0.14, { type: 'triangle', volume: 0.085, delay: 0.07 });
   }
+
+  playTrapPlant() {
+    // Bouncy cartoon plop sound
+    this._tone(340, 0.09, { type: 'sine', volume: 0.11, freqEnd: 620 });
+    this._tone(520, 0.08, { type: 'triangle', volume: 0.08, delay: 0.07, freqEnd: 410 });
+  }
+
+  playBananaSlip() {
+    // Classic comic slip upward-then-downward slide whistle + boing!
+    this._tone(360, 0.14, { type: 'sine', volume: 0.11, freqEnd: 1120 });
+    this._tone(1080, 0.34, { type: 'sine', volume: 0.11, delay: 0.13, freqEnd: 210 });
+    this._tone(190, 0.16, { type: 'triangle', volume: 0.12, delay: 0.44, freqEnd: 120 });
+  }
+
+  playChaosEvent() {
+    // Exciting party-game fanfare sweep!
+    const notes = [440, 554.37, 659.25, 880, 1108.73];
+    notes.forEach((f, i) => {
+      this._tone(f, 0.17, { type: 'triangle', volume: 0.1, delay: i * 0.065 });
+    });
+  }
 }
 
 export const sound = new SoundEngine();

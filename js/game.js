@@ -9,9 +9,12 @@ import {
   MYSTERY_TILES,
   EMOTE_CHOICES,
   SKILLS,
+  CHAOS_EVENTS,
   rollRandomSkillId,
+  rollRandomChaosEventId,
   getDefaultLayoutForMode,
   generateRandomBoardLayout,
+  tileToWorld,
 } from './config.js';
 import { sound } from './audio.js';
 import { Board3D } from './board3d.js';
@@ -107,6 +110,7 @@ class SnakesAndLaddersGame {
     this.onlineRoster = []; // [{ peerId, name, avatar, color, hex, isBot, isHost }]
     this.myPlayerId = 0;
     this._awaitingHost = false;
+    this._pickerContext = null; // { targetObj, title, onApply, usedMap }
 
     // Runtime game state
     this.selectedTheme = 'sunny';
@@ -115,6 +119,10 @@ class SnakesAndLaddersGame {
     this.ladderMap = new Map(LADDERS.map((l) => [l.from, l]));
     this.snakeMap = new Map(SNAKES.map((s) => [s.from, s]));
     this.mysterySet = new Set(MYSTERY_TILES);
+    this.traps = new Map(); // tileNum -> { ownerId, ownerName, ownerColorHex }
+    this.pendingTrapCardIndex = null;
+    this.roundNumber = 1;
+    this.activeChaosEvent = null; // { id, roundsLeft }
     this.players = [];
     this.currentTurn = 0;
     this.isBusy = false;
@@ -140,6 +148,7 @@ class SnakesAndLaddersGame {
       statusBanner: document.getElementById('status-banner'),
       statusDot: document.getElementById('status-dot'),
       statusText: document.getElementById('status-text'),
+      chaosEventPill: document.getElementById('chaos-event-pill'),
       gestureHint: document.getElementById('gesture-hint'),
       emotePopover: document.getElementById('emote-popover'),
       btnEmote: document.getElementById('btn-emote'),
@@ -211,6 +220,18 @@ class SnakesAndLaddersGame {
       helpOverlay: document.getElementById('help-overlay'),
       btnCloseHelp: document.getElementById('btn-close-help'),
       btnOkHelp: document.getElementById('btn-ok-help'),
+
+      charPickerOverlay: document.getElementById('char-picker-overlay'),
+      cpHeading: document.getElementById('cp-heading'),
+      cpPreviewAvatar: document.getElementById('cp-preview-avatar'),
+      cpPreviewName: document.getElementById('cp-preview-name'),
+      cpPreviewPassiveTag: document.getElementById('cp-preview-passive-tag'),
+      cpPreviewDesc: document.getElementById('cp-preview-desc'),
+      cpCharGrid: document.getElementById('cp-char-grid'),
+      cpColorRow: document.getElementById('cp-color-row'),
+      btnCpRandom: document.getElementById('btn-cp-random'),
+      btnCloseCp: document.getElementById('btn-close-cp'),
+      btnCpConfirm: document.getElementById('btn-cp-confirm'),
 
       victoryOverlay: document.getElementById('victory-overlay'),
       winnerName: document.getElementById('winner-name'),
@@ -536,6 +557,10 @@ class SnakesAndLaddersGame {
           if (this.isPlaying) {
             this.activateSkill(msg.casterIdx, msg.cardIndex, msg.targetIdx, msg.extra ?? null);
           }
+        } else if (msg.type === 'EXEC_CHAOS') {
+          if (this.isPlaying) {
+            this._executeChaosEvent(msg.eventId, msg.bonusSkills || []);
+          }
         } else if (msg.type === 'EMOTE') {
           if (typeof msg.playerIdx === 'number' && msg.emoji) {
             sound.playEmote(msg.emoji);
@@ -605,6 +630,16 @@ class SnakesAndLaddersGame {
       }
     };
 
+    // Click directly on a 3D board tile when planting a Banana Peel Trap!
+    this.board.onTileClick = (tileNum) => {
+      if (this.pendingTrapCardIndex === null || !this._canLocalHumanAct()) return;
+      const cardIdx = this.pendingTrapCardIndex;
+      this._cancelTilePickMode();
+      sound.unlock();
+      sound.playClick();
+      this.requestSkill(cardIdx, null, tileNum);
+    };
+
     // Lobby Mode Tabs (Lokal vs Mabar Online)
     this.dom.lobbyModeTabs.addEventListener('click', (e) => {
       const tab = e.target.closest('.mode-tab');
@@ -614,17 +649,54 @@ class SnakesAndLaddersGame {
       this._setLobbyMode(tab.dataset.mode);
     });
 
-    // Online Profile Avatar Cycler
+    // Online Profile Avatar Picker Modal (1-click grid!)
     this.dom.onlineAvatarBtn.addEventListener('click', () => {
       sound.unlock();
       sound.playClick();
-      this.myProfile.avatarIdx = (this.myProfile.avatarIdx + 1) % AVATAR_CHOICES.length;
-      this.myProfile.colorIdx = (this.myProfile.colorIdx + 1) % COLOR_CHOICES.length;
-      this.myProfile.avatar = AVATAR_CHOICES[this.myProfile.avatarIdx];
-      this.myProfile.color = COLOR_CHOICES[this.myProfile.colorIdx].css;
-      this.myProfile.hex = COLOR_CHOICES[this.myProfile.colorIdx].hex;
-      this._syncOnlineProfileUI();
-      this._syncMyProfileToRoom();
+      const usedMap = new Map();
+      this.onlineRoster.forEach((m) => {
+        if (m.peerId !== this.net.myPeerId) usedMap.set(m.avatar, m.color);
+      });
+      this._openCharacterPicker({
+        targetObj: this.myProfile,
+        title: `Karakter ${this.myProfile.name}`,
+        usedMap,
+        onApply: () => {
+          this._syncOnlineProfileUI();
+          this._syncMyProfileToRoom();
+        },
+      });
+    });
+
+    // Character & Color Picker Modal controls
+    const closeCharPicker = () => {
+      sound.playClick();
+      this.dom.charPickerOverlay.classList.add('hidden');
+      this._pickerContext = null;
+    };
+    this.dom.btnCloseCp.addEventListener('click', closeCharPicker);
+    this.dom.btnCpConfirm.addEventListener('click', closeCharPicker);
+    this.dom.charPickerOverlay.addEventListener('click', (e) => {
+      if (e.target === this.dom.charPickerOverlay) closeCharPicker();
+    });
+    window.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && !this.dom.charPickerOverlay.classList.contains('hidden')) {
+        closeCharPicker();
+      }
+    });
+    this.dom.btnCpRandom.addEventListener('click', () => {
+      if (!this._pickerContext) return;
+      sound.playClick();
+      const { targetObj, onApply } = this._pickerContext;
+      const randA = Math.floor(Math.random() * AVATAR_CHOICES.length);
+      const randC = Math.floor(Math.random() * COLOR_CHOICES.length);
+      targetObj.avatarIdx = randA;
+      targetObj.avatar = AVATAR_CHOICES[randA];
+      targetObj.colorIdx = randC;
+      targetObj.color = COLOR_CHOICES[randC].css;
+      targetObj.hex = COLOR_CHOICES[randC].hex;
+      onApply();
+      this._renderCharacterPickerState();
     });
 
     // Online Profile Name Input
@@ -920,18 +992,25 @@ class SnakesAndLaddersGame {
       avBtn.type = 'button';
       avBtn.className = 'avatar-picker-btn';
       avBtn.style.setProperty('--row-color', cfg.color);
-      avBtn.title = 'Klik untuk ganti karakter & pasif';
+      avBtn.title = 'Klik untuk pilih karakter & warna';
       avBtn.textContent = cfg.avatar;
       avBtn.addEventListener('click', () => {
+        sound.unlock();
         sound.playClick();
-        cfg.avatarIdx = (cfg.avatarIdx + 1) % AVATAR_CHOICES.length;
-        cfg.colorIdx = (cfg.colorIdx + 1) % COLOR_CHOICES.length;
-        cfg.avatar = AVATAR_CHOICES[cfg.avatarIdx];
-        cfg.color = COLOR_CHOICES[cfg.colorIdx].css;
-        cfg.hex = COLOR_CHOICES[cfg.colorIdx].hex;
-        avBtn.textContent = cfg.avatar;
-        avBtn.style.setProperty('--row-color', cfg.color);
-        updatePassiveText();
+        const usedMap = new Map();
+        for (let j = 0; j < this.playerCount; j++) {
+          if (j !== i) usedMap.set(this.lobbyConfigs[j].avatar, this.lobbyConfigs[j].color);
+        }
+        this._openCharacterPicker({
+          targetObj: cfg,
+          title: `Karakter ${cfg.name || `Pemain ${i + 1}`}`,
+          usedMap,
+          onApply: () => {
+            avBtn.textContent = cfg.avatar;
+            avBtn.style.setProperty('--row-color', cfg.color);
+            updatePassiveText();
+          },
+        });
       });
 
       const input = document.createElement('input');
@@ -959,6 +1038,80 @@ class SnakesAndLaddersGame {
       wrap.append(row, passiveLine);
       list.appendChild(wrap);
     }
+  }
+
+  _openCharacterPicker(ctx) {
+    this._pickerContext = ctx;
+    this.dom.cpHeading.textContent = ctx.title || 'Pilih Karakter';
+    this._renderCharacterPickerState();
+    this.dom.charPickerOverlay.classList.remove('hidden');
+  }
+
+  _renderCharacterPickerState() {
+    if (!this._pickerContext) return;
+    const { targetObj, usedMap, onApply } = this._pickerContext;
+    const passive = CHARACTER_PASSIVES[targetObj.avatar];
+
+    // Live Preview Card
+    this.dom.cpPreviewAvatar.textContent = targetObj.avatar;
+    this.dom.cpPreviewAvatar.style.background = targetObj.color;
+    this.dom.cpPreviewName.textContent = passive?.name || 'Karakter';
+    this.dom.cpPreviewPassiveTag.textContent = passive ? `✨ ${passive.title}` : '';
+    this.dom.cpPreviewDesc.textContent = passive?.fullDesc || '';
+
+    // Render 10-Character 1-Click Grid
+    const grid = this.dom.cpCharGrid;
+    grid.innerHTML = '';
+    AVATAR_CHOICES.forEach((emoji, idx) => {
+      const info = CHARACTER_PASSIVES[emoji];
+      const isSelected = targetObj.avatar === emoji;
+      const usedByColor = usedMap?.get(emoji);
+
+      const tile = document.createElement('button');
+      tile.type = 'button';
+      tile.className = `cp-char-tile ${isSelected ? 'selected' : ''}`;
+      tile.setAttribute('role', 'radio');
+      tile.setAttribute('aria-checked', String(isSelected));
+      tile.title = `${info.name} — ${info.title}: ${info.shortDesc}`;
+      tile.innerHTML = `
+        ${usedByColor ? `<span class="cp-used-dot" style="background:${usedByColor}" title="Dipakai pemain lain"></span>` : ''}
+        <span class="cp-tile-emoji">${emoji}</span>
+        <span class="cp-tile-name">${info.name}</span>
+        <span class="cp-tile-badge">${info.badge}</span>
+      `;
+      tile.addEventListener('click', () => {
+        sound.playClick();
+        targetObj.avatarIdx = idx;
+        targetObj.avatar = emoji;
+        onApply();
+        this._renderCharacterPickerState();
+      });
+      grid.appendChild(tile);
+    });
+
+    // Render 6 Independent Color Swatches
+    const colorRow = this.dom.cpColorRow;
+    colorRow.innerHTML = '';
+    COLOR_CHOICES.forEach((c, idx) => {
+      const isSelected = targetObj.color === c.css;
+      const swatch = document.createElement('button');
+      swatch.type = 'button';
+      swatch.className = `cp-color-swatch ${isSelected ? 'selected' : ''}`;
+      swatch.style.background = c.css;
+      swatch.setAttribute('role', 'radio');
+      swatch.setAttribute('aria-checked', String(isSelected));
+      swatch.setAttribute('aria-label', `Warna ${idx + 1}`);
+      swatch.textContent = isSelected ? '✓' : '';
+      swatch.addEventListener('click', () => {
+        sound.playClick();
+        targetObj.colorIdx = idx;
+        targetObj.color = c.css;
+        targetObj.hex = c.hex;
+        onApply();
+        this._renderCharacterPickerState();
+      });
+      colorRow.appendChild(swatch);
+    });
   }
 
   _renderEmotePopover() {
@@ -1000,7 +1153,7 @@ class SnakesAndLaddersGame {
   }
 
   _pickStarterSkill() {
-    const starterPool = ['shield', 'turbo', 'freeze', 'golden'];
+    const starterPool = ['shield', 'turbo', 'freeze', 'golden', 'trap'];
     return starterPool[Math.floor(Math.random() * starterPool.length)];
   }
 
@@ -1108,6 +1261,13 @@ class SnakesAndLaddersGame {
     }
 
     this.currentTurn = 0;
+    this.roundNumber = 1;
+    this.activeChaosEvent = null;
+    this.traps.clear();
+    this._cancelTilePickMode();
+    this.board.clearAllTraps();
+    this.board.setSnakesSleeping(false);
+    this._syncChaosPill();
     this.isBusy = false;
     this.isPlaying = true;
     this.pendingTargetSkill = null;
@@ -1153,6 +1313,12 @@ class SnakesAndLaddersGame {
     this.isBusy = false;
     this._awaitingHost = false;
     this.pendingTargetSkill = null;
+    this.activeChaosEvent = null;
+    this.traps.clear();
+    this._cancelTilePickMode();
+    this.board.clearAllTraps();
+    this.board.setSnakesSleeping(false);
+    this._syncChaosPill();
     this.confetti.stop();
     this._hideCutsceneImmediate();
     this.dom.victoryOverlay.classList.add('hidden');
@@ -1284,10 +1450,63 @@ class SnakesAndLaddersGame {
     });
   }
 
+  _cancelTilePickMode() {
+    this.pendingTrapCardIndex = null;
+    this.board.setTilePickMode(false, null);
+    this.dom.targetPicker.classList.add('hidden');
+  }
+
+  _syncChaosPill() {
+    const pill = this.dom.chaosEventPill;
+    if (!pill) return;
+    if (!this.activeChaosEvent) {
+      pill.classList.add('hidden');
+      return;
+    }
+    const ev = CHAOS_EVENTS[this.activeChaosEvent.id];
+    if (!ev || !ev.pillText) {
+      pill.classList.add('hidden');
+      return;
+    }
+    pill.style.setProperty('--ev-color', ev.color);
+    pill.style.setProperty('--ev-dark', ev.colorDark);
+    pill.textContent = ev.pillText;
+    pill.classList.remove('hidden');
+  }
+
   _onHumanClickSkill(cardIndex, skillId) {
     if (!this._canLocalHumanAct()) return;
     const sk = SKILLS[skillId];
     if (!sk) return;
+
+    this._cancelTilePickMode();
+
+    // Direct 3D Board Tile Click Mode for Banana Peel Trap!
+    if (sk.needsTileClick) {
+      const validTiles = new Set();
+      for (let t = 2; t < this.maxTile; t++) {
+        if (!this.traps.has(t)) validTiles.add(t);
+      }
+      if (validTiles.size === 0) return;
+
+      this.pendingTrapCardIndex = cardIndex;
+      this.board.setTilePickMode(true, validTiles);
+
+      const picker = this.dom.targetPicker;
+      picker.innerHTML = `<span class="target-picker-label">🍌 Ketuk petak di papan 3D untuk pasang jebakan!</span>`;
+      const cancelBtn = document.createElement('button');
+      cancelBtn.type = 'button';
+      cancelBtn.className = 'target-cancel';
+      cancelBtn.textContent = 'Batal';
+      cancelBtn.addEventListener('click', () => {
+        sound.playClick();
+        this._cancelTilePickMode();
+      });
+      picker.appendChild(cancelBtn);
+      picker.classList.remove('hidden');
+      this._showStatus('🍌 Pilih langsung petak di papan 3D untuk menaruh kulit pisang!', 'skill', sk.color);
+      return;
+    }
 
     // Special 1-6 Number Picker for Golden Dice!
     if (sk.needsNumber) {
@@ -1392,8 +1611,9 @@ class SnakesAndLaddersGame {
 
   _hostTriggerRoll(forcedRoll = null, forcedRoll2 = null) {
     if (!this.isPlaying || this.isBusy) return;
+    this._cancelTilePickMode();
     const player = this.players[this.currentTurn];
-    const isTurbo = player.turboActive;
+    const isTurbo = player.turboActive || this.activeChaosEvent?.id === 'double_fever';
     const roll1 = forcedRoll ?? (player.goldenRoll !== null ? player.goldenRoll : Math.floor(Math.random() * 6) + 1);
     const roll2 = isTurbo ? (forcedRoll2 ?? (Math.floor(Math.random() * 6) + 1)) : null;
     // Passive: Fox gets 2x chance for rare skills from '?' boxes!
@@ -1436,7 +1656,8 @@ class SnakesAndLaddersGame {
     this.dom.dockAvatar.textContent = active.avatar;
     this.dom.dockAvatar.style.background = active.color;
     this.dom.dockName.textContent = active.name;
-    this.dom.dicePreview2.classList.toggle('hidden', !active.turboActive);
+    const doubleActive = active.turboActive || this.activeChaosEvent?.id === 'double_fever';
+    this.dom.dicePreview2.classList.toggle('hidden', !doubleActive);
 
     const canAct = this._canLocalHumanAct();
     this.dom.btnRoll.disabled = !canAct;
@@ -1449,7 +1670,7 @@ class SnakesAndLaddersGame {
       label.textContent = `GILIRAN ${active.name.toUpperCase()}`;
     } else if (active.goldenRoll !== null) {
       label.textContent = `LEMPAR ANGKA ${active.goldenRoll}!`;
-    } else if (active.turboActive) {
+    } else if (doubleActive) {
       label.textContent = 'KOCOK 2 DADU!';
     } else {
       label.textContent = 'KOCOK DADU';
@@ -1636,7 +1857,7 @@ class SnakesAndLaddersGame {
 
         // Tactical trap! Pushing an opponent directly onto a Snake Head triggers it!
         const trapSnake = this.snakeMap.get(destTile);
-        if (trapSnake) {
+        if (trapSnake && this.activeChaosEvent?.id !== 'sleepy_snakes') {
           target.stats.snakes++;
           await wait(240);
           if (sid !== this.sessionId) return;
@@ -1655,11 +1876,97 @@ class SnakesAndLaddersGame {
           }
         }
       }
+    } else if (skillId === 'trap') {
+      const tileNum = Math.max(2, Math.min(this.maxTile - 1, Number(extra) || 5));
+      const worldPt = tileToWorld(tileNum);
+      await this._playSkillCutscene(
+        caster,
+        skill,
+        `${caster.name} memasang kulit pisang di Petak ${tileNum}!`,
+        worldPt,
+        async () => {
+          sound.playTrapPlant();
+          this.traps.set(tileNum, {
+            ownerId: casterIdx,
+            ownerName: caster.name,
+            ownerColorHex: caster.hex,
+          });
+          this.board.placeTrap3D(tileNum, caster.hex);
+          await wait(360);
+        }
+      );
+      if (sid !== this.sessionId) return;
+      this.pawns.showEmote(casterIdx, '😎');
+      this._showStatus(`🍌 ${caster.name} memasang Jebakan Pisang di Petak ${tileNum}!`, 'skill', skill.color);
     }
 
     if (sid !== this.sessionId) return;
     this.isBusy = false;
     this.board.setFollowTarget(null);
+    this._syncHud();
+  }
+
+  /**
+   * Global Chaos Round Event Cutscene & Execution (synced across Online Host & Guests!)
+   */
+  async _executeChaosEvent(eventId, bonusSkills = []) {
+    const ev = CHAOS_EVENTS[eventId];
+    if (!ev || !this.isPlaying) return;
+    const sid = this.sessionId;
+    this.isBusy = true;
+    this._syncHud();
+
+    sound.playChaosEvent();
+    const fakeCaster = { name: `RONDE ${this.roundNumber}`, avatar: '⚡' };
+    await this._playSkillCutscene(
+      fakeCaster,
+      ev,
+      ev.desc,
+      null,
+      async () => {
+        if (eventId === 'sleepy_snakes') {
+          this.activeChaosEvent = { id: 'sleepy_snakes', roundsLeft: ev.durationRounds };
+          this.board.setSnakesSleeping(true);
+          this._syncChaosPill();
+          await wait(450);
+        } else if (eventId === 'double_fever') {
+          this.activeChaosEvent = { id: 'double_fever', roundsLeft: ev.durationRounds };
+          this._syncChaosPill();
+          await wait(450);
+        } else if (eventId === 'mystery_rain') {
+          this.board.respawnAllMysteryBoxes();
+          sound.playMysteryPickup();
+          this.players.forEach((pl, idx) => {
+            const skId = bonusSkills[idx] || rollRandomSkillId(pl.avatar === '🦊');
+            const maxHand = pl.avatar === '🐙' ? 3 : 2;
+            if (pl.skills.length >= maxHand) pl.skills.shift();
+            pl.skills.push(skId);
+            this.pawns.showEmote(idx, '✨');
+          });
+          await wait(500);
+        } else if (eventId === 'tailwind') {
+          sound.playGust();
+          const moves = [];
+          this.players.forEach((pl, idx) => {
+            if (pl.pos > 0 && pl.pos < this.maxTile - 2) {
+              const seq = [pl.pos + 1, pl.pos + 2];
+              pl.pos = pl.pos + 2;
+              moves.push(this.pawns.walkPath(idx, seq));
+              this.pawns.showEmote(idx, '🔥');
+            }
+          });
+          if (moves.length > 0) {
+            await Promise.all(moves);
+          } else {
+            await wait(400);
+          }
+        }
+      }
+    );
+
+    if (sid !== this.sessionId) return;
+    this._showStatus(`${ev.icon} Event Ronde: ${ev.name}!`, 'bonus', ev.color);
+    this.isBusy = false;
     this._syncHud();
   }
 
@@ -1692,6 +1999,19 @@ class SnakesAndLaddersGame {
           }
         }
         return { cardIndex: i, targetId: null, extra: bestNum };
+      } else if (id === 'trap') {
+        // Smartly plant banana trap 2..5 tiles ahead of the leading opponent!
+        const leadOpp = this.players
+          .filter((p) => p.id !== bot.id)
+          .sort((a, b) => b.pos - a.pos)[0];
+        if (leadOpp) {
+          for (const offset of [3, 4, 2, 5, 6]) {
+            const candidate = leadOpp.pos + offset;
+            if (candidate >= 2 && candidate < this.maxTile && !this.traps.has(candidate)) {
+              return { cardIndex: i, targetId: null, extra: candidate };
+            }
+          }
+        }
       } else if (id === 'gust') {
         const opps = this._getValidTargets(bot.id, 'gust');
         const snakeVictim = opps.find((o) => this.snakeMap.has(Math.max(1, o.pos - 3)));
@@ -1899,6 +2219,32 @@ class SnakesAndLaddersGame {
     player.pos = landed;
     this._syncHud();
 
+    // 1.5. Check 3D Banana Peel Trap (triggers on opponents!)
+    const bananaTrap = this.traps.get(landed);
+    if (bananaTrap && bananaTrap.ownerId !== player.id) {
+      this.traps.delete(landed);
+      this.board.removeTrap3D(landed, true);
+      const stepsBack = Math.min(3, Math.max(1, landed - 1));
+      const backSeq = [];
+      for (let s = 1; s <= stepsBack; s++) {
+        backSeq.push(Math.max(1, landed - s));
+      }
+      this.pawns.showEmote(this.currentTurn, '😵');
+      this.pawns.showEmote(bananaTrap.ownerId, '😂');
+      this._showStatus(
+        `🍌 Ops! ${player.name} terpeleset jebakan ${bananaTrap.ownerName} (-${stepsBack} petak)!`,
+        'snake',
+        '#eab308'
+      );
+      await wait(180);
+      if (sid !== this.sessionId) return;
+      await this.pawns.animateBananaSlip(this.currentTurn, backSeq);
+      if (sid !== this.sessionId) return;
+      landed = backSeq[backSeq.length - 1];
+      player.pos = landed;
+      this._syncHud();
+    }
+
     // 2. Ladder (+ Frog Passive!)
     const ladder = this.ladderMap.get(landed);
     if (ladder) {
@@ -1925,42 +2271,49 @@ class SnakesAndLaddersGame {
       }
     }
 
-    // 3. Snake (+ Cat Passive!)
+    // 3. Snake (+ Sleepy Snakes Chaos Event + Shield + Cat Passive!)
     const snake = this.snakeMap.get(landed);
     if (snake) {
-      player.stats.snakes++;
-      if (player.shielded) {
+      if (this.activeChaosEvent?.id === 'sleepy_snakes') {
         this.pawns.showEmote(this.currentTurn, '😎');
-        this._showStatus(`🛡️ Perisai ${player.name} menahan gigitan ular!`, 'skill', '#0ea5e9');
-        await wait(180);
+        this._showStatus(`💤 Ular sedang tidur! ${player.name} lewat dengan aman!`, 'skill', '#6366f1');
+        await wait(420);
         if (sid !== this.sessionId) return;
-        await this.pawns.animateShieldBlock(this.currentTurn, snake.from);
-        if (sid !== this.sessionId) return;
-        player.shielded = false;
-        this._syncHud();
       } else {
-        this.pawns.showEmote(this.currentTurn, '😱');
-        const rival = this.players.find((p) => p.id !== this.currentTurn);
-        if (rival) this.pawns.showEmote(rival.id, '😂');
-        this._showStatus(`🐍 Aduh! ${player.name} turun ular! ${snake.from} → ${snake.to}`, 'snake', '#ef4444');
-        await wait(200);
-        if (sid !== this.sessionId) return;
-        await this.pawns.slideDownSnake(this.currentTurn, snake.from);
-        if (sid !== this.sessionId) return;
-        landed = snake.to;
-        player.pos = landed;
-        this._syncHud();
-
-        // Passive: Cat lands on its feet and recovers +2 tiles!
-        if (player.avatar === '🐱' && landed + 2 < snake.from) {
-          sound.playPassiveTrigger();
+        player.stats.snakes++;
+        if (player.shielded) {
           this.pawns.showEmote(this.currentTurn, '😎');
-          this._showStatus(`🐱 Pasif Jatuh Manis! ${player.name} pulih +2 petak!`, 'skill', '#f59e0b');
-          await this.pawns.walkPath(this.currentTurn, [landed + 1, landed + 2]);
+          this._showStatus(`🛡️ Perisai ${player.name} menahan gigitan ular!`, 'skill', '#0ea5e9');
+          await wait(180);
           if (sid !== this.sessionId) return;
-          landed += 2;
+          await this.pawns.animateShieldBlock(this.currentTurn, snake.from);
+          if (sid !== this.sessionId) return;
+          player.shielded = false;
+          this._syncHud();
+        } else {
+          this.pawns.showEmote(this.currentTurn, '😱');
+          const rival = this.players.find((p) => p.id !== this.currentTurn);
+          if (rival) this.pawns.showEmote(rival.id, '😂');
+          this._showStatus(`🐍 Aduh! ${player.name} turun ular! ${snake.from} → ${snake.to}`, 'snake', '#ef4444');
+          await wait(200);
+          if (sid !== this.sessionId) return;
+          await this.pawns.slideDownSnake(this.currentTurn, snake.from);
+          if (sid !== this.sessionId) return;
+          landed = snake.to;
           player.pos = landed;
           this._syncHud();
+
+          // Passive: Cat lands on its feet and recovers +2 tiles!
+          if (player.avatar === '🐱' && landed + 2 < snake.from) {
+            sound.playPassiveTrigger();
+            this.pawns.showEmote(this.currentTurn, '😎');
+            this._showStatus(`🐱 Pasif Jatuh Manis! ${player.name} pulih +2 petak!`, 'skill', '#f59e0b');
+            await this.pawns.walkPath(this.currentTurn, [landed + 1, landed + 2]);
+            if (sid !== this.sessionId) return;
+            landed += 2;
+            player.pos = landed;
+            this._syncHud();
+          }
         }
       }
     }
@@ -2024,8 +2377,36 @@ class SnakesAndLaddersGame {
 
     await wait(280);
     if (sid !== this.sessionId) return;
-    this.currentTurn = (this.currentTurn + 1) % this.players.length;
+    const nextTurn = (this.currentTurn + 1) % this.players.length;
+    this.currentTurn = nextTurn;
     this.isBusy = false;
+
+    // New full round started! Tick active Chaos Event & check for a fresh Chaos Round
+    if (nextTurn === 0) {
+      this.roundNumber++;
+      if (this.activeChaosEvent) {
+        this.activeChaosEvent.roundsLeft--;
+        if (this.activeChaosEvent.roundsLeft <= 0) {
+          if (this.activeChaosEvent.id === 'sleepy_snakes') {
+            this.board.setSnakesSleeping(false);
+          }
+          this.activeChaosEvent = null;
+          this._syncChaosPill();
+        }
+      }
+
+      const chaosInterval = this.boardMode === 'quick' ? 3 : 4;
+      if (this.rules.skills && !this.net.isGuest && (this.roundNumber - 1) % chaosInterval === 0) {
+        const eventId = rollRandomChaosEventId();
+        const bonusSkills = this.players.map((p) => rollRandomSkillId(p.avatar === '🦊'));
+        if (this.net.isHost) {
+          this.net.broadcast({ type: 'EXEC_CHAOS', eventId, bonusSkills });
+        }
+        await this._executeChaosEvent(eventId, bonusSkills);
+        if (sid !== this.sessionId || !this.isPlaying) return;
+      }
+    }
+
     this._prepareTurn(sid);
   }
 

@@ -127,6 +127,79 @@ function createMysteryBoxTexture() {
   return tex;
 }
 
+let sleepZTex = null;
+function getSleepZTexture() {
+  if (sleepZTex) return sleepZTex;
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d');
+  ctx.font = '76px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('💤', 64, 68);
+  sleepZTex = new THREE.CanvasTexture(canvas);
+  sleepZTex.colorSpace = THREE.SRGBColorSpace;
+  return sleepZTex;
+}
+
+function createBananaTrapMesh(ownerColorHex = 0x84cc16) {
+  const group = new THREE.Group();
+
+  // Subtle colored danger ring under the banana peel
+  const ring = new THREE.Mesh(
+    new THREE.RingGeometry(0.28, 0.37, 24),
+    new THREE.MeshBasicMaterial({
+      color: ownerColorHex,
+      transparent: true,
+      opacity: 0.72,
+      side: THREE.DoubleSide,
+    })
+  );
+  ring.rotation.x = -Math.PI / 2;
+  ring.position.y = 0.02;
+  group.add(ring);
+
+  // Cute stylized 3D Banana Peel (3 arched bright-yellow petals + brown stem tip!)
+  const peelMat = new THREE.MeshStandardMaterial({
+    color: 0xfacc15,
+    emissive: 0xeab308,
+    emissiveIntensity: 0.16,
+    roughness: 0.32,
+  });
+  const innerMat = new THREE.MeshStandardMaterial({ color: 0xfef9c3, roughness: 0.5 });
+  const stemMat = new THREE.MeshStandardMaterial({ color: 0x713f12, roughness: 0.7 });
+
+  for (let i = 0; i < 3; i++) {
+    const a = (i / 3) * Math.PI * 2;
+    const petalGroup = new THREE.Group();
+    petalGroup.rotation.y = a;
+
+    const curve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0, 0.28, 0),
+      new THREE.Vector3(0.16, 0.22, 0),
+      new THREE.Vector3(0.28, 0.07, 0),
+      new THREE.Vector3(0.35, 0.04, 0),
+    ]);
+    const petal = new THREE.Mesh(new THREE.TubeGeometry(curve, 10, 0.058, 7, false), peelMat);
+    petal.castShadow = true;
+    petalGroup.add(petal);
+
+    const tip = new THREE.Mesh(new THREE.SphereGeometry(0.042, 6, 6), innerMat);
+    tip.position.set(0.35, 0.04, 0);
+    petalGroup.add(tip);
+
+    group.add(petalGroup);
+  }
+
+  // Little brown banana crown stem at top
+  const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.048, 0.12, 8), stemMat);
+  stem.position.y = 0.32;
+  group.add(stem);
+
+  return group;
+}
+
 function createStartPadTexture() {
   const canvas = document.createElement('canvas');
   canvas.width = 256;
@@ -305,6 +378,7 @@ export class Board3D {
     this.ladderVisuals = new Map();
     this.snakeVisuals = new Map();
     this.mysteryBoxes = new Map();
+    this.trapVisuals = new Map();
     this.portalRings = [];
     this.particles = [];
     this.updatables = [];
@@ -312,6 +386,12 @@ export class Board3D {
     this.themeId = 'sunny';
     this.theme = THEMES.sunny;
     this.boardMode = 'classic';
+    this.snakesSleeping = false;
+    this.tilePickMode = false;
+    this.validPickTiles = null;
+    this._hoveredPickTile = null;
+    this.onTileClick = null;
+
     this.activeLadders = LADDERS;
     this.activeSnakes = SNAKES;
     this.activeMysteryTiles = MYSTERY_TILES;
@@ -324,6 +404,7 @@ export class Board3D {
     this._laddersGroup = new THREE.Group();
     this._snakesGroup = new THREE.Group();
     this._mysteryGroup = new THREE.Group();
+    this._trapsGroup = new THREE.Group();
 
     this.skillsEnabled = true;
     this.followEnabled = true;
@@ -339,7 +420,14 @@ export class Board3D {
     this._initScene();
     this._initLights();
     this._buildEnvironment();
-    this.scene.add(this._boardGroup, this._decorGroup, this._laddersGroup, this._snakesGroup, this._mysteryGroup);
+    this.scene.add(
+      this._boardGroup,
+      this._decorGroup,
+      this._laddersGroup,
+      this._snakesGroup,
+      this._mysteryGroup,
+      this._trapsGroup
+    );
     this._buildBoard();
     this._buildThemeDecor(this.themeId);
     this._buildLadders();
@@ -837,6 +925,7 @@ export class Board3D {
       const baseY = BOARD_TOP_Y - 0.11;
       mesh.position.set(pos.x, baseY, pos.z);
       mesh.receiveShadow = true;
+      mesh.userData.tileNum = num;
       this._boardGroup.add(mesh);
       this.tiles.set(num, { mesh, topMat, baseY });
     }
@@ -1044,6 +1133,22 @@ export class Board3D {
       headGroup.add(tongue);
 
       group.add(headGroup);
+
+      // Sleeping '💤' sprite for Sleepy Snakes Chaos Event
+      const sleepSprite = new THREE.Sprite(
+        new THREE.SpriteMaterial({
+          map: getSleepZTexture(),
+          transparent: true,
+          opacity: 0.95,
+          depthTest: false,
+        })
+      );
+      sleepSprite.position.set(headPos.x, headPos.y + 0.72, headPos.z);
+      sleepSprite.scale.set(0.75, 0.75, 1);
+      sleepSprite.visible = this.snakesSleeping;
+      sleepSprite.renderOrder = 20;
+      group.add(sleepSprite);
+
       this._snakesGroup.add(group);
 
       this.snakeVisuals.set(snake.from, {
@@ -1051,6 +1156,7 @@ export class Board3D {
         curve,
         group,
         headGroup,
+        sleepSprite,
         baseHeadY: headGroup.position.y,
         phase: idx * 1.2,
         wiggleTimer: 0,
@@ -1061,6 +1167,71 @@ export class Board3D {
   triggerSnakeWiggle(fromTile) {
     const s = this.snakeVisuals.get(fromTile);
     if (s) s.wiggleTimer = 1.6;
+  }
+
+  setSnakesSleeping(flag) {
+    this.snakesSleeping = flag;
+    this.snakeVisuals.forEach((s) => {
+      if (s.sleepSprite) s.sleepSprite.visible = flag;
+    });
+  }
+
+  respawnAllMysteryBoxes() {
+    this.mysteryBoxes.forEach((b) => {
+      b.cooldown = 0;
+      if (this.skillsEnabled) {
+        b.mesh.visible = true;
+        b.mesh.scale.setScalar(0.1);
+        this.spawnBurst(b.mesh.position, 0xa855f7, 8);
+      }
+    });
+  }
+
+  /**
+   * Enable or disable interactive 3D board tile clicking (for Banana Trap placement!)
+   */
+  setTilePickMode(enabled, validTilesSet = null) {
+    this.tilePickMode = enabled;
+    this.validPickTiles = validTilesSet;
+    this._clearHoveredPickTile();
+    this.renderer.domElement.style.cursor = enabled ? 'crosshair' : '';
+  }
+
+  _clearHoveredPickTile() {
+    if (this._hoveredPickTile !== null) {
+      const entry = this.tiles.get(this._hoveredPickTile);
+      if (entry) {
+        entry.topMat.emissiveIntensity = 0;
+      }
+      this._hoveredPickTile = null;
+    }
+  }
+
+  placeTrap3D(tileNum, ownerColorHex = 0x84cc16) {
+    this.removeTrap3D(tileNum, false);
+    const p = tileToWorld(tileNum);
+    const mesh = createBananaTrapMesh(ownerColorHex);
+    mesh.position.set(p.x, BOARD_TOP_Y + 0.01, p.z);
+    mesh.scale.setScalar(0.05);
+    this._trapsGroup.add(mesh);
+    this.trapVisuals.set(tileNum, { mesh, age: 0, phase: Math.random() * 6 });
+    this.spawnBurst(mesh.position, 0xfacc15, 16);
+    this.pulseTile(tileNum, 0x84cc16);
+  }
+
+  removeTrap3D(tileNum, withBurst = true) {
+    const entry = this.trapVisuals.get(tileNum);
+    if (!entry) return;
+    if (withBurst) {
+      this.spawnBurst(entry.mesh.position, 0xfacc15, 22);
+    }
+    this._trapsGroup.remove(entry.mesh);
+    this.trapVisuals.delete(tileNum);
+  }
+
+  clearAllTraps() {
+    this._clearGroup(this._trapsGroup);
+    this.trapVisuals.clear();
   }
 
   _buildMysteryBoxes() {
@@ -1345,20 +1516,62 @@ export class Board3D {
       this.renderer.setSize(w, h);
     });
 
-    // Click / tap directly on the 3D dice to roll
+    // Click / tap on 3D dice OR directly on a 3D board tile (when placing a Banana Trap!)
     let downX = 0;
     let downY = 0;
     const dom = this.renderer.domElement;
+
+    const getTileMeshes = () => {
+      const list = [];
+      this.tiles.forEach((entry) => list.push(entry.mesh));
+      return list;
+    };
+
+    dom.addEventListener('pointermove', (e) => {
+      if (!this.tilePickMode) return;
+      const rect = dom.getBoundingClientRect();
+      this.pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+      this.pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+      this.raycaster.setFromCamera(this.pointer, this.camera);
+      const hits = this.raycaster.intersectObjects(getTileMeshes(), false);
+      const hitTile = hits[0]?.object?.userData?.tileNum ?? null;
+      const valid = hitTile !== null && (!this.validPickTiles || this.validPickTiles.has(hitTile));
+
+      if (valid) {
+        if (this._hoveredPickTile !== hitTile) {
+          this._clearHoveredPickTile();
+          this._hoveredPickTile = hitTile;
+          const entry = this.tiles.get(hitTile);
+          if (entry) {
+            entry.topMat.emissive.setHex(0x84cc16);
+            entry.topMat.emissiveIntensity = 0.48;
+          }
+        }
+      } else {
+        this._clearHoveredPickTile();
+      }
+    });
+
     dom.addEventListener('pointerdown', (e) => {
       downX = e.clientX;
       downY = e.clientY;
     });
     dom.addEventListener('pointerup', (e) => {
-      if (Math.hypot(e.clientX - downX, e.clientY - downY) > 10) return;
+      if (Math.hypot(e.clientX - downX, e.clientY - downY) > 12) return;
       const rect = dom.getBoundingClientRect();
       this.pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
       this.pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
       this.raycaster.setFromCamera(this.pointer, this.camera);
+
+      if (this.tilePickMode) {
+        const tileHits = this.raycaster.intersectObjects(getTileMeshes(), false);
+        const hitTile = tileHits[0]?.object?.userData?.tileNum ?? null;
+        if (hitTile !== null && (!this.validPickTiles || this.validPickTiles.has(hitTile))) {
+          if (this.onTileClick) this.onTileClick(hitTile);
+        }
+        return;
+      }
+
       const hits = this.raycaster.intersectObject(this.diceMesh);
       if (hits.length > 0 && this.onDiceClick) {
         this.onDiceClick();
@@ -1431,9 +1644,15 @@ export class Board3D {
       }
     }
 
-    // Update snake idle head bobbing & triggered wiggle
+    // Update snake idle head bobbing, triggered wiggle, & sleepy '💤' float
     this.snakeVisuals.forEach((s) => {
-      if (s.wiggleTimer > 0) {
+      if (s.sleepSprite && s.sleepSprite.visible) {
+        s.sleepSprite.position.y = s.baseHeadY + 0.72 + Math.sin(elapsed * 2.2 + s.phase) * 0.14;
+      }
+      if (this.snakesSleeping) {
+        s.headGroup.rotation.z = Math.sin(elapsed * 0.9 + s.phase) * 0.04;
+        s.headGroup.position.y = s.baseHeadY - 0.03 + Math.sin(elapsed * 1.1 + s.phase) * 0.015;
+      } else if (s.wiggleTimer > 0) {
         s.wiggleTimer = Math.max(0, s.wiggleTimer - dt);
         const intensity = s.wiggleTimer;
         s.headGroup.rotation.z = Math.sin(elapsed * 26) * 0.32 * intensity;
@@ -1441,6 +1660,19 @@ export class Board3D {
       } else {
         s.headGroup.rotation.z = Math.sin(elapsed * 2.1 + s.phase) * 0.08;
         s.headGroup.position.y = s.baseHeadY + Math.sin(elapsed * 2.6 + s.phase) * 0.025;
+      }
+    });
+
+    // Update 3D Banana Peel traps pop-in & subtle wobble
+    this.trapVisuals.forEach((tr) => {
+      tr.age += dt;
+      if (tr.age < 0.35) {
+        const k = tr.age / 0.35;
+        const bounce = 1 + Math.sin(k * Math.PI) * 0.25;
+        tr.mesh.scale.setScalar(Math.min(1, k * 1.2) * bounce);
+      } else {
+        tr.mesh.scale.setScalar(1);
+        tr.mesh.rotation.y = Math.sin(elapsed * 2.2 + tr.phase) * 0.18;
       }
     });
 
