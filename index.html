@@ -1,0 +1,290 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>Ular Tangga 3D — Board Game Interaktif</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Nunito:wght@600;700;800;900&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./styles.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.169.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <!-- 3D Canvas Container -->
+  <div id="canvas-wrap" aria-label="Papan Ular Tangga 3D"></div>
+
+  <!-- Confetti Canvas for Victory -->
+  <canvas id="confetti-canvas" class="hidden"></canvas>
+
+  <!-- In-Game HUD -->
+  <div id="hud" class="hud hidden">
+    <!-- Top Bar -->
+    <header class="hud-top">
+      <div id="player-strip" class="player-strip" aria-label="Daftar Pemain"></div>
+
+      <div class="hud-actions">
+        <button id="btn-cam-follow" class="icon-btn active" title="Kamera Ikuti Bidak" aria-label="Kamera Ikuti Bidak">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"></path>
+            <circle cx="12" cy="13" r="4"></circle>
+          </svg>
+        </button>
+        <button id="btn-cam-reset" class="icon-btn" title="Reset Sudut Kamera" aria-label="Reset Sudut Kamera">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 12a9 9 0 1 0 3-6.7L3 8"></path>
+            <path d="M3 3v5h5"></path>
+          </svg>
+        </button>
+        <button id="btn-sound" class="icon-btn active" title="Suara" aria-label="Toggle Suara">
+          <svg class="icon-sound-on" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+            <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+            <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
+          </svg>
+          <svg class="icon-sound-off hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+            <line x1="23" y1="9" x2="17" y2="15"></line>
+            <line x1="17" y1="9" x2="23" y2="15"></line>
+          </svg>
+        </button>
+        <button id="btn-help" class="icon-btn" title="Aturan & Kontrol" aria-label="Aturan dan Kontrol">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="10"></circle>
+            <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"></path>
+            <line x1="12" y1="17" x2="12.01" y2="17"></line>
+          </svg>
+        </button>
+        <button id="btn-menu" class="icon-btn" title="Kembali ke Lobby" aria-label="Kembali ke Lobby">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path>
+            <polyline points="9 22 9 12 15 12 15 22"></polyline>
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Status Toast Pill (Gartic style) -->
+    <div id="status-banner" class="status-banner" role="status" aria-live="polite">
+      <span id="status-dot" class="status-dot"></span>
+      <span id="status-text">Siap bermain!</span>
+    </div>
+
+    <!-- Bottom Action Dock -->
+    <footer class="hud-bottom">
+      <div id="gesture-hint" class="gesture-hint">Geser layar untuk putar papan • Cubit/Scroll untuk zoom</div>
+
+      <!-- Quick Emote Popover (Gartic style) -->
+      <div id="emote-popover" class="emote-popover hidden" aria-label="Pilih Emote Cepat"></div>
+
+      <!-- Target Picker (appears for Freeze / Swap in 3-4 player mode) -->
+      <div id="target-picker" class="target-picker hidden" aria-label="Pilih Target Skill"></div>
+
+      <!-- Skill Cards Bar (clean Gartic floating pills above dock) -->
+      <div id="skill-bar" class="skill-bar hidden" aria-label="Kartu Skill"></div>
+
+      <div class="control-dock">
+        <button id="btn-emote" class="emote-trigger-btn" type="button" title="Kirim Emote 3D" aria-label="Kirim Emote">
+          <span>😊</span>
+        </button>
+
+        <div class="turn-mini">
+          <div id="dock-avatar" class="dock-avatar">🦊</div>
+          <div class="turn-meta">
+            <span class="turn-label">GILIRAN</span>
+            <strong id="dock-player-name">Pemain 1</strong>
+          </div>
+        </div>
+
+        <div class="dice-group">
+          <div class="dice-preview" id="dice-preview" aria-label="Hasil Dadu 1">
+            <div class="dice-face" id="dice-face" data-val="6">
+              <span></span><span></span><span></span>
+              <span></span><span></span><span></span>
+              <span></span><span></span><span></span>
+            </div>
+          </div>
+          <div class="dice-preview dice-preview-turbo hidden" id="dice-preview-2" aria-label="Hasil Dadu 2">
+            <div class="dice-face" id="dice-face-2" data-val="6">
+              <span></span><span></span><span></span>
+              <span></span><span></span><span></span>
+              <span></span><span></span><span></span>
+            </div>
+          </div>
+        </div>
+
+        <button id="btn-roll" class="btn-primary btn-roll">
+          <span class="btn-roll-text">KOCOK DADU</span>
+          <span class="btn-roll-key">SPASI</span>
+        </button>
+      </div>
+    </footer>
+  </div>
+
+  <!-- Hybrid Skill Cutscene Overlay (Gartic Comic Slash + Live 3D Zoom) -->
+  <div id="skill-cutscene" class="cutscene-overlay hidden" role="dialog" aria-live="assertive">
+    <div class="cutscene-vignette"></div>
+    <div id="cutscene-ribbon" class="cutscene-ribbon">
+      <div class="cutscene-stripe-bg"></div>
+      <div class="cutscene-inner">
+        <div id="cutscene-icon-badge" class="cutscene-icon-badge">❄️</div>
+        <div class="cutscene-copy">
+          <div class="cutscene-eyebrow">
+            <span id="cutscene-caster-avatar" class="cutscene-caster-avatar">🦊</span>
+            <span id="cutscene-caster-name">PEMAIN 1</span>
+            <span class="cutscene-pill-tag">SKILL AKTIF</span>
+          </div>
+          <h2 id="cutscene-title" class="cutscene-title">BEKU LAWAN!</h2>
+          <p id="cutscene-sub" class="cutscene-sub">Membekukan lawan selama 1 giliran</p>
+        </div>
+      </div>
+    </div>
+    <button id="btn-skip-cutscene" class="cutscene-skip" type="button">Lewati ⏭</button>
+  </div>
+
+  <!-- Lobby / Room Setup Modal (Gartic-inspired clean card) -->
+  <div id="lobby-overlay" class="modal-overlay">
+    <div class="gartic-card lobby-card">
+      <div class="brand-header">
+        <div class="brand-badge">
+          <span class="brand-icon">🎲</span>
+          <span>BOARD GAME 3D</span>
+        </div>
+        <h1 class="brand-title">Ular Tangga <span>3D</span></h1>
+        <p class="brand-sub">Main bareng teman atau lawan Bot di papan 3D interaktif</p>
+      </div>
+
+      <div class="setup-section">
+        <div class="section-row">
+          <label class="section-label">Jumlah Pemain</label>
+          <div class="segmented" id="player-count-group" role="radiogroup" aria-label="Jumlah Pemain">
+            <button type="button" class="seg-btn active" data-count="2">2 Pemain</button>
+            <button type="button" class="seg-btn" data-count="3">3 Pemain</button>
+            <button type="button" class="seg-btn" data-count="4">4 Pemain</button>
+          </div>
+        </div>
+
+        <div id="player-setup-list" class="player-setup-list"></div>
+
+        <div class="theme-section">
+          <label class="section-label">Tema Arena 3D</label>
+          <div id="theme-picker-group" class="theme-grid" role="radiogroup" aria-label="Tema Arena 3D">
+            <button type="button" class="theme-chip active" data-theme="sunny"><span>☀️</span> Cerah</button>
+            <button type="button" class="theme-chip" data-theme="forest"><span>🌙</span> Malam</button>
+            <button type="button" class="theme-chip" data-theme="beach"><span>🏝️</span> Pantai</button>
+            <button type="button" class="theme-chip" data-theme="snow"><span>❄️</span> Salju</button>
+          </div>
+        </div>
+
+        <div class="rules-toggles">
+          <label class="toggle-pill">
+            <input type="checkbox" id="opt-skills" checked />
+            <span class="toggle-track"></span>
+            <span class="toggle-text">Mode Skill</span>
+          </label>
+          <label class="toggle-pill">
+            <input type="checkbox" id="opt-random-map" />
+            <span class="toggle-track"></span>
+            <span class="toggle-text">Peta Acak</span>
+          </label>
+          <label class="toggle-pill">
+            <input type="checkbox" id="opt-bonus-six" checked />
+            <span class="toggle-track"></span>
+            <span class="toggle-text">Dadu 6 lagi</span>
+          </label>
+          <label class="toggle-pill">
+            <input type="checkbox" id="opt-exact-finish" checked />
+            <span class="toggle-track"></span>
+            <span class="toggle-text">Pas angka 100</span>
+          </label>
+        </div>
+      </div>
+
+      <div class="lobby-footer">
+        <button id="btn-start-game" class="btn-primary btn-start">
+          <span>MULAI PERMAINAN</span>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round">
+            <polygon points="5 3 19 12 5 21 5 3"></polygon>
+          </svg>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Help / Rules Modal -->
+  <div id="help-overlay" class="modal-overlay hidden">
+    <div class="gartic-card small-card">
+      <div class="modal-head">
+        <h2>Cara Bermain</h2>
+        <button id="btn-close-help" class="close-btn" aria-label="Tutup">✕</button>
+      </div>
+      <ul class="help-list">
+        <li>
+          <span class="help-emoji">🎲</span>
+          <div>
+            <strong>Kocok Dadu</strong>
+            <p>Klik tombol <em>Kocok Dadu</em>, tekan <code>Spasi</code>, atau ketuk langsung dadu 3D di papan.</p>
+          </div>
+        </li>
+        <li>
+          <span class="help-emoji">🪜</span>
+          <div>
+            <strong>Tangga (Naik)</strong>
+            <p>Mendarat di kaki tangga membuat bidak langsung memanjat ke petak yang lebih tinggi.</p>
+          </div>
+        </li>
+        <li>
+          <span class="help-emoji">🐍</span>
+          <div>
+            <strong>Ular (Turun)</strong>
+            <p>Hati-hati kepala ular! Bidak akan meluncur turun mengikuti badan ular sampai ke ekornya.</p>
+          </div>
+        </li>
+        <li>
+          <span class="help-emoji">✨</span>
+          <div>
+            <strong>Skill & Petak Misteri (?)</strong>
+            <p>Injak kotak <strong>?</strong> untuk dapat kartu skill: <em>Perisai Ular</em>, <em>Dadu Ganda (2x)</em>, <em>Beku Lawan</em>, atau <em>Tukar Posisi</em>. Aktifkan sebelum kocok dadu!</p>
+          </div>
+        </li>
+        <li>
+          <span class="help-emoji">📷</span>
+          <div>
+            <strong>Kontrol Kamera 3D</strong>
+            <p>Geser layar (drag) untuk memutar papan, cubit/scroll untuk zoom. Tombol kamera di kanan atas mengaktifkan mode ikuti bidak.</p>
+          </div>
+        </li>
+      </ul>
+      <button id="btn-ok-help" class="btn-primary btn-full">MENGERTI</button>
+    </div>
+  </div>
+
+  <!-- Victory Modal -->
+  <div id="victory-overlay" class="modal-overlay hidden">
+    <div class="gartic-card victory-card">
+      <div class="trophy-wrap">🏆</div>
+      <span class="victory-tag">PEMENANG</span>
+      <h2 id="winner-name" class="winner-name">Pemain 1</h2>
+      <p id="winner-sub" class="winner-sub">Berhasil mencapai petak 100 lebih dulu!</p>
+
+      <div id="victory-awards" class="victory-awards"></div>
+
+      <div id="standings-list" class="standings-list"></div>
+
+      <div class="victory-actions">
+        <button id="btn-play-again" class="btn-primary">MAIN LAGI</button>
+        <button id="btn-back-lobby" class="btn-secondary">UBAH PEMAIN</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="./js/game.js"></script>
+</body>
+</html>
