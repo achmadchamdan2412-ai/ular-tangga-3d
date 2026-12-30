@@ -8,6 +8,7 @@ import {
   SNAKES,
   MYSTERY_TILES,
   EMOTE_CHOICES,
+  QUICK_CHAT_CHOICES,
   SKILLS,
   CHAOS_EVENTS,
   rollRandomSkillId,
@@ -123,6 +124,9 @@ class SnakesAndLaddersGame {
     this.pendingTrapCardIndex = null;
     this.roundNumber = 1;
     this.activeChaosEvent = null; // { id, roundsLeft }
+    this.cameraMode = 'follow'; // 'follow' | 'pov' | 'top'
+    this._turnTimerInterval = null;
+    this._turnSecondsLeft = 0;
     this.players = [];
     this.currentTurn = 0;
     this.isBusy = false;
@@ -130,7 +134,7 @@ class SnakesAndLaddersGame {
     this.sessionId = 0;
     this.pendingTargetSkill = null;
     this._skipCutsceneResolve = null;
-    this.rules = { skills: true, randomMap: false, bonusSix: true, exactFinish: true };
+    this.rules = { skills: true, randomMap: false, bonusSix: true, exactFinish: true, turnTimer: false };
 
     this._cacheDom();
     this._bindUI();
@@ -148,6 +152,7 @@ class SnakesAndLaddersGame {
       statusBanner: document.getElementById('status-banner'),
       statusDot: document.getElementById('status-dot'),
       statusText: document.getElementById('status-text'),
+      turnTimerBadge: document.getElementById('turn-timer-badge'),
       chaosEventPill: document.getElementById('chaos-event-pill'),
       gestureHint: document.getElementById('gesture-hint'),
       emotePopover: document.getElementById('emote-popover'),
@@ -175,7 +180,10 @@ class SnakesAndLaddersGame {
       btnSkipCutscene: document.getElementById('btn-skip-cutscene'),
 
       btnCamFollow: document.getElementById('btn-cam-follow'),
+      camModeIcon: document.getElementById('cam-mode-icon'),
+      camModeLabel: document.getElementById('cam-mode-label'),
       btnCamReset: document.getElementById('btn-cam-reset'),
+      btnBgm: document.getElementById('btn-bgm'),
       btnSound: document.getElementById('btn-sound'),
       btnHelp: document.getElementById('btn-help'),
       btnMenu: document.getElementById('btn-menu'),
@@ -214,6 +222,7 @@ class SnakesAndLaddersGame {
       optRandomMap: document.getElementById('opt-random-map'),
       optBonusSix: document.getElementById('opt-bonus-six'),
       optExactFinish: document.getElementById('opt-exact-finish'),
+      optTurnTimer: document.getElementById('opt-turn-timer'),
       btnStartGame: document.getElementById('btn-start-game'),
       btnStartLabel: document.getElementById('btn-start-label'),
 
@@ -427,6 +436,7 @@ class SnakesAndLaddersGame {
     this.rules.randomMap = this.dom.optRandomMap.checked;
     this.rules.bonusSix = this.dom.optBonusSix.checked;
     this.rules.exactFinish = this.dom.optExactFinish.checked;
+    this.rules.turnTimer = this.dom.optTurnTimer.checked;
 
     this.net.broadcast({
       type: 'LOBBY_STATE',
@@ -458,6 +468,7 @@ class SnakesAndLaddersGame {
       c.classList.toggle('active', c.dataset.theme === themeId);
     });
     this.board.applyTheme(themeId);
+    sound.setBgmTheme(themeId);
   }
 
   _bindNetwork() {
@@ -520,6 +531,14 @@ class SnakesAndLaddersGame {
             this.pawns.showEmote(idx, msg.emoji);
             this.net.broadcast({ type: 'EMOTE', playerIdx: idx, emoji: msg.emoji }, fromPeerId);
           }
+        } else if (msg.type === 'CHAT') {
+          const idx = this.players.findIndex((p) => p.peerId === fromPeerId);
+          if (idx >= 0 && msg.text) {
+            const safeText = String(msg.text).slice(0, 32);
+            sound.playEmote('💬');
+            this.pawns.showChatBubble(idx, safeText);
+            this.net.broadcast({ type: 'CHAT', playerIdx: idx, text: safeText }, fromPeerId);
+          }
         }
         return;
       }
@@ -543,6 +562,7 @@ class SnakesAndLaddersGame {
             this.dom.optRandomMap.checked = !!msg.rules.randomMap;
             this.dom.optBonusSix.checked = !!msg.rules.bonusSix;
             this.dom.optExactFinish.checked = !!msg.rules.exactFinish;
+            this.dom.optTurnTimer.checked = !!msg.rules.turnTimer;
           }
           this._syncLobbyControls();
         } else if (msg.type === 'START_MATCH') {
@@ -565,6 +585,11 @@ class SnakesAndLaddersGame {
           if (typeof msg.playerIdx === 'number' && msg.emoji) {
             sound.playEmote(msg.emoji);
             this.pawns.showEmote(msg.playerIdx, msg.emoji);
+          }
+        } else if (msg.type === 'CHAT') {
+          if (typeof msg.playerIdx === 'number' && msg.text) {
+            sound.playEmote('💬');
+            this.pawns.showChatBubble(msg.playerIdx, String(msg.text).slice(0, 32));
           }
         } else if (msg.type === 'PLAYER_TO_BOT') {
           const pl = this.players[msg.playerIdx];
@@ -726,6 +751,8 @@ class SnakesAndLaddersGame {
           },
         ];
         this.dom.roomCodeDisplay.textContent = roomCode;
+        // Enable Anti-AFK Turn Timer by default for Online Rooms (Host can still toggle off)
+        this.dom.optTurnTimer.checked = true;
         this._syncLobbyControls();
       } catch (err) {
         this._setOnlineError(err.message || 'Gagal membuat room.');
@@ -797,7 +824,13 @@ class SnakesAndLaddersGame {
     });
 
     // Broadcast rule toggles when Host changes them
-    [this.dom.optSkills, this.dom.optRandomMap, this.dom.optBonusSix, this.dom.optExactFinish].forEach((el) => {
+    [
+      this.dom.optSkills,
+      this.dom.optRandomMap,
+      this.dom.optBonusSix,
+      this.dom.optExactFinish,
+      this.dom.optTurnTimer,
+    ].forEach((el) => {
       el.addEventListener('change', () => {
         if (this.net.isHost) this._broadcastLobbyState();
       });
@@ -883,18 +916,42 @@ class SnakesAndLaddersGame {
       }
     });
 
-    // Top-right HUD controls
+    // Top-right HUD controls: 3-Mode Camera (Ikuti -> POV Aksi -> Tampak Atas)
+    const camModes = [
+      { id: 'follow', icon: '📷', label: 'Ikuti', toast: '📷 Kamera Ikuti Bidak aktif' },
+      { id: 'pov', icon: '🎥', label: 'POV', toast: '🎥 Kamera POV Roller-Coaster aktif!' },
+      { id: 'top', icon: '🗺️', label: 'Atas', toast: '🗺️ Kamera Tampak Atas penuh aktif' },
+    ];
     this.dom.btnCamFollow.addEventListener('click', () => {
       sound.playClick();
-      const next = !this.board.followEnabled;
-      this.board.setFollowEnabled(next);
-      this.dom.btnCamFollow.classList.toggle('active', next);
-      this._showStatus(next ? 'Kamera otomatis mengikuti bidak' : 'Kamera bebas aktif');
+      const idx = camModes.findIndex((m) => m.id === this.cameraMode);
+      const next = camModes[(idx + 1) % camModes.length];
+      this.cameraMode = next.id;
+      this.board.setCameraMode(next.id);
+      this.dom.camModeIcon.textContent = next.icon;
+      this.dom.camModeLabel.textContent = next.label;
+      this.dom.btnCamFollow.classList.remove('pov', 'top');
+      if (next.id === 'pov' || next.id === 'top') {
+        this.dom.btnCamFollow.classList.add(next.id);
+      }
+      this._showStatus(next.toast);
     });
 
     this.dom.btnCamReset.addEventListener('click', () => {
       sound.playClick();
       this.board.resetCamera();
+    });
+
+    // Separate BGM (Music) toggle button
+    this.dom.btnBgm.addEventListener('click', () => {
+      sound.unlock();
+      const next = !sound.bgmEnabled;
+      sound.setBgmEnabled(next);
+      this.dom.btnBgm.classList.toggle('active', next);
+      this.dom.btnBgm.querySelector('.icon-bgm-on').classList.toggle('hidden', !next);
+      this.dom.btnBgm.querySelector('.icon-bgm-off').classList.toggle('hidden', next);
+      sound.playClick();
+      this._showStatus(next ? '🎵 Musik latar dinyalakan' : '🔇 Musik latar dimatikan');
     });
 
     this.dom.btnSound.addEventListener('click', () => {
@@ -1117,6 +1174,19 @@ class SnakesAndLaddersGame {
   _renderEmotePopover() {
     const pop = this.dom.emotePopover;
     pop.innerHTML = '';
+
+    const resolveActorIdx = () => {
+      if (this.net.isOnline) return this.myPlayerId;
+      const active = this.players[this.currentTurn];
+      if (active?.isBot) {
+        const firstHuman = this.players.find((p) => !p.isBot);
+        if (firstHuman) return firstHuman.id;
+      }
+      return this.currentTurn;
+    };
+
+    const emojiRow = document.createElement('div');
+    emojiRow.className = 'emote-emoji-row';
     EMOTE_CHOICES.forEach((em) => {
       const btn = document.createElement('button');
       btn.type = 'button';
@@ -1128,28 +1198,45 @@ class SnakesAndLaddersGame {
         sound.playEmote(em.emoji);
         pop.classList.add('hidden');
         this.dom.btnEmote.classList.remove('open');
-
+        const idx = resolveActorIdx();
+        this.pawns.showEmote(idx, em.emoji);
         if (this.net.isOnline) {
-          this.pawns.showEmote(this.myPlayerId, em.emoji);
           if (this.net.isHost) {
-            this.net.broadcast({ type: 'EMOTE', playerIdx: this.myPlayerId, emoji: em.emoji });
+            this.net.broadcast({ type: 'EMOTE', playerIdx: idx, emoji: em.emoji });
           } else {
             this.net.sendToHost({ type: 'EMOTE', emoji: em.emoji });
           }
-          return;
         }
-
-        // Offline: show emote above current human player, or first human if bot is moving
-        const active = this.players[this.currentTurn];
-        let targetIdx = this.currentTurn;
-        if (active?.isBot) {
-          const firstHuman = this.players.find((p) => !p.isBot);
-          if (firstHuman) targetIdx = firstHuman.id;
-        }
-        this.pawns.showEmote(targetIdx, em.emoji);
       });
-      pop.appendChild(btn);
+      emojiRow.appendChild(btn);
     });
+
+    const chatRow = document.createElement('div');
+    chatRow.className = 'quick-chat-row';
+    QUICK_CHAT_CHOICES.forEach((phrase) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'quick-chat-btn';
+      btn.textContent = phrase;
+      btn.addEventListener('click', () => {
+        sound.unlock();
+        sound.playEmote('💬');
+        pop.classList.add('hidden');
+        this.dom.btnEmote.classList.remove('open');
+        const idx = resolveActorIdx();
+        this.pawns.showChatBubble(idx, phrase);
+        if (this.net.isOnline) {
+          if (this.net.isHost) {
+            this.net.broadcast({ type: 'CHAT', playerIdx: idx, text: phrase });
+          } else {
+            this.net.sendToHost({ type: 'CHAT', text: phrase });
+          }
+        }
+      });
+      chatRow.appendChild(btn);
+    });
+
+    pop.append(emojiRow, chatRow);
   }
 
   _pickStarterSkill() {
@@ -1165,6 +1252,7 @@ class SnakesAndLaddersGame {
       randomMap: this.dom.optRandomMap.checked,
       bonusSix: this.dom.optBonusSix.checked,
       exactFinish: this.dom.optExactFinish.checked,
+      turnTimer: this.dom.optTurnTimer.checked,
     };
 
     const layout = rules.randomMap
@@ -1265,6 +1353,8 @@ class SnakesAndLaddersGame {
     this.activeChaosEvent = null;
     this.traps.clear();
     this._cancelTilePickMode();
+    this._stopTurnTimer();
+    sound.stopBgm();
     this.board.clearAllTraps();
     this.board.setSnakesSleeping(false);
     this._syncChaosPill();
@@ -1286,6 +1376,7 @@ class SnakesAndLaddersGame {
     this.board.setIdleOrbit(false);
     this.board.resetCamera();
     this.pawns.setupPlayers(this.players);
+    sound.startBgm(this.selectedTheme);
     // Activate 3D shield bubble immediately for Unicorn passive
     this.players.forEach((p, idx) => {
       if (p.shielded) this.pawns.getPawn(idx)?.setShielded(true);
@@ -1316,6 +1407,8 @@ class SnakesAndLaddersGame {
     this.activeChaosEvent = null;
     this.traps.clear();
     this._cancelTilePickMode();
+    this._stopTurnTimer();
+    sound.stopBgm();
     this.board.clearAllTraps();
     this.board.setSnakesSleeping(false);
     this._syncChaosPill();
@@ -1448,6 +1541,59 @@ class SnakesAndLaddersGame {
       });
       bar.appendChild(btn);
     });
+  }
+
+  _stopTurnTimer() {
+    if (this._turnTimerInterval) {
+      clearInterval(this._turnTimerInterval);
+      this._turnTimerInterval = null;
+    }
+    if (this.dom.turnTimerBadge) {
+      this.dom.turnTimerBadge.classList.add('hidden');
+      this.dom.turnTimerBadge.classList.remove('warn', 'urgent');
+    }
+  }
+
+  _startTurnTimer(sid) {
+    this._stopTurnTimer();
+    if (!this.rules.turnTimer || !this.isPlaying) return;
+    const active = this.players[this.currentTurn];
+    if (!active || active.isBot || active.frozen) return;
+
+    this._turnSecondsLeft = 15;
+    const badge = this.dom.turnTimerBadge;
+    const renderTick = () => {
+      badge.textContent = `⏱️ ${this._turnSecondsLeft}s`;
+      badge.classList.remove('hidden', 'warn', 'urgent');
+      if (this._turnSecondsLeft <= 3) {
+        badge.classList.add('urgent');
+      } else if (this._turnSecondsLeft <= 6) {
+        badge.classList.add('warn');
+      }
+    };
+    renderTick();
+
+    this._turnTimerInterval = setInterval(() => {
+      if (sid !== this.sessionId || !this.isPlaying || this.isBusy) {
+        this._stopTurnTimer();
+        return;
+      }
+      this._turnSecondsLeft--;
+      if (this._turnSecondsLeft <= 3 && this._turnSecondsLeft > 0) {
+        sound.playTimerTick(this._turnSecondsLeft === 1);
+      }
+      if (this._turnSecondsLeft <= 0) {
+        this._stopTurnTimer();
+        this._cancelTilePickMode();
+        // Host (or Offline) auto-rolls to prevent AFK stall!
+        if (!this.net.isGuest) {
+          this._showStatus(`⏰ Waktu ${active.name} habis! Dadu otomatis dikocok!`, 'bonus');
+          this._hostTriggerRoll();
+        }
+        return;
+      }
+      renderTick();
+    }, 1000);
   }
 
   _cancelTilePickMode() {
@@ -1750,6 +1896,7 @@ class SnakesAndLaddersGame {
     if (!caster || !skill) return;
 
     this.isBusy = true;
+    this._stopTurnTimer();
     this.dom.targetPicker.classList.add('hidden');
     caster.skills.splice(cardIndex, 1);
     caster.usedSkillThisTurn = true;
@@ -1904,6 +2051,8 @@ class SnakesAndLaddersGame {
     this.isBusy = false;
     this.board.setFollowTarget(null);
     this._syncHud();
+    // Restart turn timer cleanly after casting a skill so player still has time to roll
+    this._startTurnTimer(sid);
   }
 
   /**
@@ -2095,6 +2244,7 @@ class SnakesAndLaddersGame {
       }
     } else if (this.net.isOnline && active.id !== this.myPlayerId) {
       this._showStatus(`Menunggu ${active.name} mengocok dadu...`);
+      this._startTurnTimer(sid);
     } else {
       const hasSkill = this.rules.skills && active.skills.length > 0;
       this._showStatus(
@@ -2102,6 +2252,7 @@ class SnakesAndLaddersGame {
           ? `Giliran ${active.name} — Pakai skill atau kocok dadu!`
           : `Giliran ${active.name} — Kocok dadu!`
       );
+      this._startTurnTimer(sid);
     }
   }
 
@@ -2109,6 +2260,7 @@ class SnakesAndLaddersGame {
     if (!this.isPlaying || this.isBusy) return;
     const sid = this.sessionId;
     this.isBusy = true;
+    this._stopTurnTimer();
     this.dom.targetPicker.classList.add('hidden');
     const player = this.players[this.currentTurn];
     const isTurbo = roll2 !== null;
@@ -2418,6 +2570,8 @@ class SnakesAndLaddersGame {
   _handleVictory(winner) {
     this.isPlaying = false;
     this.isBusy = false;
+    this._stopTurnTimer();
+    sound.stopBgm();
     sound.playVictory();
     this.pawns.markWinner(winner.id);
 

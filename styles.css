@@ -319,6 +319,77 @@ body.cutscene-active .chaos-event-pill {
   border-bottom-color: #93c5fd;
 }
 
+.cam-mode-btn {
+  height: 42px;
+  padding: 0 12px;
+  border-radius: 14px;
+  border: 2px solid #bfdbfe;
+  border-bottom: 4px solid #93c5fd;
+  background: #eff6ff;
+  color: #1d4ed8;
+  font-family: 'Nunito', sans-serif;
+  font-size: 12.5px;
+  font-weight: 900;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+  box-shadow: var(--shadow-float);
+  transition: transform 0.12s ease, background 0.15s, border-color 0.15s, color 0.15s;
+}
+
+.cam-mode-btn.pov {
+  background: #fffbeb;
+  border-color: #fcd34d;
+  border-bottom-color: #f59e0b;
+  color: #b45309;
+}
+
+.cam-mode-btn.top {
+  background: #ecfdf5;
+  border-color: #6ee7b7;
+  border-bottom-color: #10b981;
+  color: #047857;
+}
+
+.cam-mode-btn:active {
+  transform: translateY(2px);
+  border-bottom-width: 2px;
+}
+
+.turn-timer-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 9px;
+  border-radius: 99px;
+  background: #eff6ff;
+  border: 1.5px solid #bfdbfe;
+  color: #1d4ed8;
+  font-size: 12px;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+  margin-left: 2px;
+}
+
+.turn-timer-badge.warn {
+  background: #fffbeb;
+  border-color: #fcd34d;
+  color: #b45309;
+}
+
+.turn-timer-badge.urgent {
+  background: #fef2f2;
+  border-color: #fca5a5;
+  color: #dc2626;
+  animation: timerPulse 0.55s infinite ease-in-out;
+}
+
+@keyframes timerPulse {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.09); }
+}
+
 /* Floating Status Pill */
 .status-banner {
   position: fixed;
@@ -493,16 +564,59 @@ body.cutscene-active .chaos-event-pill {
 .emote-popover {
   pointer-events: auto;
   display: flex;
+  flex-direction: column;
   align-items: center;
-  gap: 6px;
+  gap: 7px;
   background: rgba(255, 255, 255, 0.97);
   backdrop-filter: blur(12px);
   border: 2px solid #ffffff;
   border-bottom: 4px solid #cbd8ee;
-  border-radius: 999px;
-  padding: 6px 10px;
+  border-radius: 20px;
+  padding: 9px 11px;
+  max-width: calc(100vw - 24px);
   box-shadow: var(--shadow-float);
   animation: skillPopIn 0.2s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.emote-emoji-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.quick-chat-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 5px;
+  border-top: 1.5px solid var(--border);
+  padding-top: 7px;
+}
+
+.quick-chat-btn {
+  appearance: none;
+  border: 1.5px solid #dbeafe;
+  border-bottom: 3px solid #bfdbfe;
+  background: #f8fbff;
+  color: #1e3a8a;
+  border-radius: 99px;
+  padding: 4px 10px;
+  font-family: 'Nunito', sans-serif;
+  font-size: 11.5px;
+  font-weight: 800;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: transform 0.1s, background 0.15s;
+}
+
+.quick-chat-btn:hover {
+  background: #dbeafe;
+  transform: translateY(-1px);
+}
+
+.quick-chat-btn:active {
+  transform: translateY(1px);
+  border-bottom-width: 1.5px;
 }
 
 .emote-pick-btn {
@@ -2205,6 +2319,13 @@ body.cutscene-active .hud-bottom {
     height: 36px;
     padding: 0 9px;
     font-size: 12px;
+    border-radius: 11px;
+  }
+
+  .cam-mode-btn {
+    height: 36px;
+    padding: 0 9px;
+    font-size: 11.5px;
     border-radius: 11px;
   }
 

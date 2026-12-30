@@ -9,7 +9,9 @@ Game papan **Ular Tangga 3D** berbasis browser yang ringan untuk **PC & Mobile**
 - **4 Tema Arena 3D:** ☀️ Cerah, 🌙 Malam (pohon pinus & kunang-kunang), 🏝️ Pantai (laut & pohon kelapa), dan ❄️ Salju (hujan salju 3D).
 - **Mode Klasik (10×10) & Mode Kilat (7×7):** Pilih papan 100 petak atau papan cepat 49 petak untuk ronde singkat 2–3 menit.
 - **Mode Peta Acak:** Generator posisi ular, tangga, dan kotak `?` acak yang seimbang tiap ronde (mendukung Klasik & Kilat).
-- **Emote Reaksi 3D & Statistik Podium:** Gelembung komik emote 3D di atas karakter + penghargaan lucu di layar kemenangan.
+- **3 Mode Kamera 3D:** Ikuti Bidak, **POV Aksi Roller-Coaster** (menempel di belakang karakter saat berjalan, naik tangga, & meluncur ular), dan Tampak Atas Penuh.
+- **Musik Latar (BGM) Dinamis Sesuai Tema:** 4 melodi ringan (Web Audio API) yang otomatis berubah mengikuti tema arena + tombol mute terpisah untuk BGM & SFX.
+- **Emote, Quick Chat Komik 3D & Timer Anti-AFK:** Gelembung emoji & Quick Chat 1-klik di atas kepala karakter 3D + timer giliran 15 detik opsional (otomatis aktif di room Mabar Online).
 - **Multi-Pemain Online (Kode Room WebRTC):** Buat room 4 huruf, salin link undangan (`?room=XXXX`), dan main real-time bareng teman dari HP/PC tanpa backend server!
 - **Multi-Pemain Lokal & Bot AI:** 2–4 pemain lokal atau tambah Bot AI pintar di mode lokal maupun room online.
 

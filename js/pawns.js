@@ -84,6 +84,53 @@ function getEmoteBubbleTexture(emoji) {
   return tex;
 }
 
+const chatTexCache = new Map();
+function getChatBubbleTexture(text) {
+  if (chatTexCache.has(text)) return chatTexCache.get(text);
+  const w = 384;
+  const h = 144;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d');
+
+  ctx.save();
+  ctx.shadowColor = 'rgba(15, 23, 42, 0.24)';
+  ctx.shadowBlur = 14;
+  ctx.shadowOffsetY = 5;
+
+  ctx.fillStyle = '#ffffff';
+  ctx.beginPath();
+  ctx.roundRect(16, 14, w - 32, 90, 34);
+  ctx.fill();
+
+  // Pointer tail
+  ctx.beginPath();
+  ctx.moveTo(w / 2 - 16, 98);
+  ctx.lineTo(w / 2, 130);
+  ctx.lineTo(w / 2 + 16, 98);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+
+  ctx.strokeStyle = '#93c5fd';
+  ctx.lineWidth = 6;
+  ctx.beginPath();
+  ctx.roundRect(16, 14, w - 32, 90, 34);
+  ctx.stroke();
+
+  ctx.fillStyle = '#1e293b';
+  ctx.font = '900 34px Nunito, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(text, w / 2, 60, w - 64);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  chatTexCache.set(text, tex);
+  return tex;
+}
+
 export class Pawn3D {
   constructor(player, scene) {
     this.id = player.id;
@@ -192,13 +239,21 @@ export class Pawn3D {
   }
 
   showEmote(emoji) {
+    this._spawnBubble(getEmoteBubbleTexture(emoji), 1.15, 1.15, 2.35);
+  }
+
+  showChatBubble(text) {
+    this._spawnBubble(getChatBubbleTexture(text), 2.35, 0.92, 3.0);
+  }
+
+  _spawnBubble(texture, baseScaleX, baseScaleY, lifeSec) {
     if (this.emoteSprite) {
       this.root.remove(this.emoteSprite);
       this.emoteSprite.material.dispose();
       this.emoteSprite = null;
     }
     const mat = new THREE.SpriteMaterial({
-      map: getEmoteBubbleTexture(emoji),
+      map: texture,
       transparent: true,
       opacity: 1,
       depthTest: false,
@@ -209,7 +264,7 @@ export class Pawn3D {
     sprite.renderOrder = 25;
     this.root.add(sprite);
     this.emoteSprite = sprite;
-    this.emoteState = { age: 0, life: 2.35 };
+    this.emoteState = { age: 0, life: lifeSec, sx: baseScaleX, sy: baseScaleY };
   }
 
   setActive(flag) {
@@ -248,9 +303,10 @@ export class Pawn3D {
         // Bouncy pop-in -> gentle float -> smooth fade out
         const pop = t < 0.24 ? Math.sin((t / 0.24) * (Math.PI * 0.65)) * 1.18 : 1.05;
         const fade = t > life - 0.35 ? Math.max(0, (life - t) / 0.35) : 1;
-        const s = Math.max(0.01, pop * 1.15);
-        this.emoteSprite.scale.set(s, s, 1);
-        this.emoteSprite.position.y = 1.58 + Math.sin(t * 4.5) * 0.07 + (1 - fade) * 0.25;
+        const sx = Math.max(0.01, pop * (this.emoteState.sx || 1.15));
+        const sy = Math.max(0.01, pop * (this.emoteState.sy || 1.15));
+        this.emoteSprite.scale.set(sx, sy, 1);
+        this.emoteSprite.position.y = 1.62 + Math.sin(t * 4.5) * 0.07 + (1 - fade) * 0.25;
         this.emoteSprite.material.opacity = fade;
       }
     }
@@ -427,7 +483,7 @@ export class PawnManager {
           pawn.bodyPivot.rotation.x = 0;
         }
 
-        this.board.setFollowTarget(pawn.root.position);
+        this.board.setFollowTarget(pawn.root.position, pawn.root.rotation.y);
       });
 
       // Reset pivot cleanly after step
@@ -479,7 +535,7 @@ export class PawnManager {
       pawn.root.position.lerpVectors(startPos, mountPos, t);
       pawn.root.rotation.y = lerpAngle(startYaw, climbYaw, t);
       pawn.bodyPivot.position.y = Math.sin(t * Math.PI) * 0.45;
-      this.board.setFollowTarget(pawn.root.position);
+      this.board.setFollowTarget(pawn.root.position, pawn.root.rotation.y);
     });
 
     // Phase 2: Rung-by-rung climbing along exact 3D ladder curve
@@ -517,7 +573,7 @@ export class PawnManager {
         1 - stepLift * 0.25
       );
 
-      this.board.setFollowTarget(pawn.root.position);
+      this.board.setFollowTarget(pawn.root.position, pawn.root.rotation.y);
     });
 
     // Phase 3: Celebratory vault onto destination tile
@@ -533,7 +589,7 @@ export class PawnManager {
       pawn.bodyPivot.rotation.x = THREE.MathUtils.lerp(-0.24, 0, t);
       const landSquash = t > 0.78 ? Math.sin(((t - 0.78) / 0.22) * Math.PI) : 0;
       pawn.bodyPivot.scale.set(1 + 0.16 * landSquash, 1 - 0.16 * landSquash, 1 + 0.16 * landSquash);
-      this.board.setFollowTarget(pawn.root.position);
+      this.board.setFollowTarget(pawn.root.position, pawn.root.rotation.y);
     });
 
     pawn.bodyPivot.position.set(0, 0, 0);
@@ -572,7 +628,7 @@ export class PawnManager {
       pawn.root.position.lerpVectors(startPos, mountPos, Math.min(1, t * 1.4));
       pawn.bodyPivot.position.y = Math.sin(t * Math.PI) * 0.62;
       pawn.bodyPivot.rotation.z = Math.sin(t * Math.PI * 8) * 0.28;
-      this.board.setFollowTarget(pawn.root.position);
+      this.board.setFollowTarget(pawn.root.position, pawn.root.rotation.y);
     });
 
     // Phase 2: Smooth winding slide along the exact 3D snake spine
@@ -599,7 +655,7 @@ export class PawnManager {
       pawn.bodyPivot.rotation.z = THREE.MathUtils.clamp(crossY * 14, -0.45, 0.45) + Math.sin(t * Math.PI * 10) * 0.12;
       pawn.bodyPivot.scale.set(0.94, 1.08, 0.94);
 
-      this.board.setFollowTarget(pawn.root.position);
+      this.board.setFollowTarget(pawn.root.position, pawn.root.rotation.y);
     });
 
     // Phase 3: Comic tumble/pop onto tail tile with soft dizzy squash
@@ -624,7 +680,7 @@ export class PawnManager {
       } else {
         pawn.bodyPivot.scale.set(1, 1, 1);
       }
-      this.board.setFollowTarget(pawn.root.position);
+      this.board.setFollowTarget(pawn.root.position, pawn.root.rotation.y);
     });
 
     pawn.bodyPivot.position.set(0, 0, 0);
@@ -648,6 +704,11 @@ export class PawnManager {
   showEmote(pawnIndex, emoji) {
     const pawn = this.pawns[pawnIndex];
     if (pawn) pawn.showEmote(emoji);
+  }
+
+  showChatBubble(pawnIndex, text) {
+    const pawn = this.pawns[pawnIndex];
+    if (pawn) pawn.showChatBubble(text);
   }
 
   /**
@@ -752,7 +813,7 @@ export class PawnManager {
     const pawn = this.pawns[pawnIndex];
     if (!pawn) return;
     pawn.isAnimating = true;
-    this.board.setFollowTarget(pawn.root.position);
+    this.board.setFollowTarget(pawn.root.position, pawn.root.rotation.y);
 
     await animateDuration(520, (t) => {
       const shake = Math.sin(t * Math.PI * 14) * 0.14 * (1 - t * 0.3);
@@ -869,7 +930,7 @@ export class PawnManager {
         pawn.bodyPivot.position.y = Math.sin(t * Math.PI) * 0.95;
         pawn.root.rotation.y = startYaw + t * Math.PI * 2.5;
         pawn.bodyPivot.rotation.z = Math.sin(t * Math.PI) * 0.38;
-        this.board.setFollowTarget(pawn.root.position);
+        this.board.setFollowTarget(pawn.root.position, pawn.root.rotation.y);
       });
 
       pawn.bodyPivot.position.y = 0;
@@ -942,7 +1003,7 @@ export class PawnManager {
       } else {
         pawn.bodyPivot.scale.set(1, 1, 1);
       }
-      this.board.setFollowTarget(pawn.root.position);
+      this.board.setFollowTarget(pawn.root.position, pawn.root.rotation.y);
     });
 
     pawn.bodyPivot.position.set(0, 0, 0);

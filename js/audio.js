@@ -1,8 +1,56 @@
-// Lightweight synthesized Web Audio SFX (zero external audio files)
+// Lightweight synthesized Web Audio SFX + Dynamic Theme BGM (zero external audio files)
+const BGM_TRACKS = {
+  // Sunny: cheerful C-major marimba/kalimba tabletop bounce (116 BPM)
+  sunny: {
+    stepMs: 258,
+    leadType: 'triangle',
+    bassType: 'sine',
+    leadVol: 0.036,
+    bassVol: 0.032,
+    lead: [523.25, 0, 659.25, 783.99, 659.25, 0, 587.33, 659.25, 523.25, 0, 783.99, 880.0, 783.99, 659.25, 587.33, 0],
+    bass: [261.63, 0, 0, 0, 196.0, 0, 0, 0, 220.0, 0, 0, 0, 196.0, 0, 246.94, 0],
+  },
+  // Forest Night: cozy calm A-minor twilight lo-fi chime (86 BPM)
+  forest: {
+    stepMs: 348,
+    leadType: 'sine',
+    bassType: 'sine',
+    leadVol: 0.032,
+    bassVol: 0.028,
+    lead: [440.0, 0, 523.25, 0, 659.25, 587.33, 523.25, 0, 392.0, 0, 493.88, 0, 523.25, 0, 440.0, 0],
+    bass: [174.61, 0, 0, 0, 196.0, 0, 0, 0, 220.0, 0, 0, 0, 164.81, 0, 0, 0],
+  },
+  // Tropical Beach: breezy G-major island steel-drum groove (108 BPM)
+  beach: {
+    stepMs: 278,
+    leadType: 'triangle',
+    bassType: 'sine',
+    leadVol: 0.035,
+    bassVol: 0.03,
+    lead: [392.0, 493.88, 0, 587.33, 659.25, 0, 587.33, 493.88, 523.25, 0, 587.33, 659.25, 783.99, 0, 587.33, 0],
+    bass: [196.0, 0, 0, 196.0, 220.0, 0, 0, 0, 261.63, 0, 0, 261.63, 293.66, 0, 0, 0],
+  },
+  // Winter Snow: delicate D-major music-box glockenspiel (96 BPM)
+  snow: {
+    stepMs: 312,
+    leadType: 'sine',
+    bassType: 'triangle',
+    leadVol: 0.03,
+    bassVol: 0.022,
+    lead: [587.33, 0, 739.99, 880.0, 1174.66, 0, 880.0, 739.99, 659.25, 0, 739.99, 880.0, 739.99, 0, 587.33, 0],
+    bass: [293.66, 0, 0, 0, 246.94, 0, 0, 0, 220.0, 0, 0, 0, 246.94, 0, 293.66, 0],
+  },
+};
+
 class SoundEngine {
   constructor() {
     this.ctx = null;
     this.enabled = true;
+    this.bgmEnabled = true;
+    this.bgmTheme = 'sunny';
+    this._bgmTimer = null;
+    this._bgmStep = 0;
+    this._bgmRunning = false;
   }
 
   unlock() {
@@ -19,6 +67,83 @@ class SoundEngine {
 
   setEnabled(flag) {
     this.enabled = flag;
+  }
+
+  setBgmEnabled(flag) {
+    this.bgmEnabled = flag;
+    if (flag) {
+      this.startBgm(this.bgmTheme);
+    } else {
+      this.stopBgm();
+    }
+  }
+
+  setBgmTheme(themeId) {
+    const next = BGM_TRACKS[themeId] ? themeId : 'sunny';
+    if (this.bgmTheme === next && this._bgmRunning) return;
+    this.bgmTheme = next;
+    if (this._bgmRunning && this.bgmEnabled) {
+      this.startBgm(next);
+    }
+  }
+
+  startBgm(themeId = this.bgmTheme) {
+    this.bgmTheme = BGM_TRACKS[themeId] ? themeId : 'sunny';
+    if (!this.bgmEnabled) return;
+    this.unlock();
+    if (!this.ctx) return;
+
+    this._stopBgmTimerOnly();
+    this._bgmRunning = true;
+    const track = BGM_TRACKS[this.bgmTheme];
+
+    const playStep = () => {
+      if (!this.bgmEnabled || !this._bgmRunning || !this.ctx || this.ctx.state !== 'running') return;
+      const idx = this._bgmStep % track.lead.length;
+      const leadFreq = track.lead[idx];
+      const bassFreq = track.bass[idx];
+      this._bgmStep++;
+
+      if (leadFreq > 0) {
+        this._bgmNote(leadFreq, (track.stepMs / 1000) * 1.15, track.leadType, track.leadVol);
+      }
+      if (bassFreq > 0) {
+        this._bgmNote(bassFreq, (track.stepMs / 1000) * 1.9, track.bassType, track.bassVol);
+      }
+    };
+
+    playStep();
+    this._bgmTimer = setInterval(playStep, track.stepMs);
+  }
+
+  _stopBgmTimerOnly() {
+    if (this._bgmTimer) {
+      clearInterval(this._bgmTimer);
+      this._bgmTimer = null;
+    }
+  }
+
+  stopBgm() {
+    this._bgmRunning = false;
+    this._stopBgmTimerOnly();
+  }
+
+  _bgmNote(freq, duration, type, volume) {
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, now);
+
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.linearRampToValueAtTime(volume, now + 0.025);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+
+    osc.connect(gain);
+    gain.connect(this.ctx.destination);
+    osc.start(now);
+    osc.stop(now + duration + 0.03);
   }
 
   _tone(freq, duration, { type = 'sine', volume = 0.12, delay = 0, freqEnd = null } = {}) {
@@ -212,6 +337,10 @@ class SoundEngine {
     notes.forEach((f, i) => {
       this._tone(f, 0.17, { type: 'triangle', volume: 0.1, delay: i * 0.065 });
     });
+  }
+
+  playTimerTick(urgent = false) {
+    this._tone(urgent ? 880 : 620, 0.055, { type: 'triangle', volume: urgent ? 0.1 : 0.06 });
   }
 }
 

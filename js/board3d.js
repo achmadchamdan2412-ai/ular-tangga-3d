@@ -407,8 +407,10 @@ export class Board3D {
     this._trapsGroup = new THREE.Group();
 
     this.skillsEnabled = true;
+    this.cameraMode = 'follow'; // 'follow' | 'pov' | 'top'
     this.followEnabled = true;
     this.followTarget = null;
+    this.followYaw = 0;
     this.idleOrbit = true;
     this._cutsceneCam = null;
     this._savedCamBeforeCutscene = null;
@@ -481,14 +483,25 @@ export class Board3D {
     });
   }
 
-  _setDefaultCamera(immediate = false) {
+  _getOverviewPreset() {
     const w = this.container.clientWidth || window.innerWidth;
     const h = this.container.clientHeight || window.innerHeight;
     const aspect = w / Math.max(1, h);
-    // Pull camera back gracefully on narrower / portrait screens so full board + dice fit cleanly
     const distScale = aspect < 1 ? Math.min(1.65, 1.15 / Math.max(0.55, aspect)) : Math.max(1.06, 1.38 / Math.max(0.95, aspect));
-    const pos = new THREE.Vector3(0.35, 18.6 * distScale, 17.6 * distScale);
-    const target = new THREE.Vector3(0.35, 0.1, 0.45);
+    if (this.cameraMode === 'top') {
+      return {
+        pos: new THREE.Vector3(0.35, 25.0 * distScale, 2.1),
+        target: new THREE.Vector3(0.35, 0.1, 0.3),
+      };
+    }
+    return {
+      pos: new THREE.Vector3(0.35, 18.6 * distScale, 17.6 * distScale),
+      target: new THREE.Vector3(0.35, 0.1, 0.45),
+    };
+  }
+
+  _setDefaultCamera(immediate = false) {
+    const { pos, target } = this._getOverviewPreset();
     if (immediate) {
       this.camera.position.copy(pos);
       if (this.controls) {
@@ -511,15 +524,26 @@ export class Board3D {
     this._setDefaultCamera(false);
   }
 
-  setFollowEnabled(flag) {
-    this.followEnabled = flag;
-    if (!flag) {
+  setCameraMode(mode) {
+    this.cameraMode = mode;
+    this.followEnabled = mode === 'follow' || mode === 'pov';
+    if (mode === 'top') {
       this.followTarget = null;
+      this._setDefaultCamera(false);
+    } else if (!this.followTarget) {
+      this._setDefaultCamera(false);
     }
   }
 
-  setFollowTarget(vec3) {
+  setFollowEnabled(flag) {
+    this.setCameraMode(flag ? 'follow' : 'top');
+  }
+
+  setFollowTarget(vec3, yaw = null) {
     this.followTarget = vec3 ? vec3.clone() : null;
+    if (yaw !== null && yaw !== undefined) {
+      this.followYaw = yaw;
+    }
   }
 
   setIdleOrbit(flag) {
@@ -1611,12 +1635,38 @@ export class Board3D {
       this.camera.position.lerpVectors(a.startPos, a.endPos, k);
       this.controls.target.lerpVectors(a.startTarget, a.endTarget, k);
       if (a.t >= 1) this._resetCamAnim = null;
-    } else if (this.followEnabled && !this._userInteracting && !this.idleOrbit) {
-      // Smoothly follow active moving pawn, or glide gently back to board center when idle
-      const desiredTarget = this.followTarget
-        ? new THREE.Vector3(this.followTarget.x * 0.45, 0.3, this.followTarget.z * 0.45)
-        : new THREE.Vector3(0.35, 0.1, 0.45);
-      this.controls.target.lerp(desiredTarget, 1 - Math.exp(-dt * 4.2));
+    } else if (!this._userInteracting && !this.idleOrbit) {
+      if (this.cameraMode === 'pov') {
+        if (this.followTarget) {
+          // Roller-Coaster POV: glide close behind & slightly above moving character!
+          const backX = -Math.sin(this.followYaw);
+          const backZ = -Math.cos(this.followYaw);
+          const desiredPos = new THREE.Vector3(
+            this.followTarget.x + backX * 4.4,
+            Math.max(2.9, this.followTarget.y + 2.85),
+            this.followTarget.z + backZ * 4.4
+          );
+          const desiredTarget = new THREE.Vector3(
+            this.followTarget.x - backX * 1.1,
+            this.followTarget.y + 0.65,
+            this.followTarget.z - backZ * 1.1
+          );
+          const alpha = 1 - Math.exp(-dt * 5.2);
+          this.camera.position.lerp(desiredPos, alpha);
+          this.controls.target.lerp(desiredTarget, alpha);
+        } else {
+          // Smoothly pull back to overview while waiting for dice roll
+          const { pos, target } = this._getOverviewPreset();
+          const alpha = 1 - Math.exp(-dt * 3.2);
+          this.camera.position.lerp(pos, alpha);
+          this.controls.target.lerp(target, alpha);
+        }
+      } else if (this.cameraMode === 'follow') {
+        const desiredTarget = this.followTarget
+          ? new THREE.Vector3(this.followTarget.x * 0.45, 0.3, this.followTarget.z * 0.45)
+          : new THREE.Vector3(0.35, 0.1, 0.45);
+        this.controls.target.lerp(desiredTarget, 1 - Math.exp(-dt * 4.2));
+      }
     }
 
     this.controls.update();

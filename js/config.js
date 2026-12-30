@@ -100,6 +100,14 @@ export const EMOTE_CHOICES = [
   { emoji: '😭', label: 'Nangis' },
 ];
 
+export const QUICK_CHAT_CHOICES = [
+  'Awas ular! 🐍',
+  'Ampun dong! 🙏',
+  'Hoki banget! 🍀',
+  'Cepet kocok! 🎲',
+  'GG! 🔥',
+];
+
 export const THEMES = {
   sunny: {
     id: 'sunny',
